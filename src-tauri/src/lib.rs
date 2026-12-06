@@ -1,0 +1,65 @@
+mod commands;
+
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::PgPool;
+use std::str::FromStr;
+
+/// Database handle. If the connection failed at startup the app still opens
+/// and every command reports the reason, instead of the window never appearing.
+pub struct Db(Result<PgPool, String>);
+
+impl Db {
+    pub fn pool(&self) -> Result<&PgPool, String> {
+        self.0
+            .as_ref()
+            .map_err(|e| format!("Database unavailable: {e}"))
+    }
+}
+
+/// `DATABASE_URL` if set, otherwise database `timing` on the local server over
+/// the default Unix socket as the current OS user (standard PG* env vars apply).
+async fn connect() -> Result<PgPool, String> {
+    let opts = match std::env::var("DATABASE_URL") {
+        Ok(url) => PgConnectOptions::from_str(&url).map_err(|e| e.to_string())?,
+        Err(_) => PgConnectOptions::new().database("timing"),
+    };
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(opts)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .map_err(|e| format!("migration failed: {e}"))?;
+    Ok(pool)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let db = tauri::async_runtime::block_on(connect());
+    if let Err(e) = &db {
+        eprintln!("timing: could not open database: {e}");
+    }
+
+    tauri::Builder::default()
+        .manage(Db(db))
+        .invoke_handler(tauri::generate_handler![
+            commands::list_categories,
+            commands::create_category,
+            commands::update_category,
+            commands::delete_category,
+            commands::current_entry,
+            commands::start_timer,
+            commands::stop_timer,
+            commands::list_entries,
+            commands::create_entry,
+            commands::update_entry,
+            commands::delete_entry,
+            commands::recent_activities,
+            commands::report,
+            commands::insights,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
