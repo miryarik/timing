@@ -16,9 +16,9 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, n
 
 export interface Tip { x: number; y: number; content: ReactNode }
 
-export function Tooltip({ tip }: { tip: Tip | null }) {
+export function VizTooltip({ tip }: { tip: Tip | null }) {
   if (!tip) return null;
-  return <div className="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.content}</div>;
+  return <div className="viz-tooltip" style={{ left: tip.x, top: tip.y }}>{tip.content}</div>;
 }
 
 /** "Nice" axis maximum and ticks for a value in hours. */

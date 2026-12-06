@@ -1,9 +1,10 @@
 import { useMemo } from "react";
+import { Card, Chip } from "@heroui/react";
+import { CircleAlert, CircleCheck, CircleX, Clock, Flame, MoveRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { api, type Goal, type Insights as InsightsData, type Report, type Trend } from "../api";
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
-import { Dot, slotColor, useApp, useLoad } from "../shared";
+import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
 import { addDays, fmtDuration, fmtPct, startOfDay } from "../time";
-import { Kpi } from "./Breakdown";
 
 const WINDOW_DAYS = 28;
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -29,13 +30,20 @@ function consistency(cv: number | null): string {
   return "sporadic";
 }
 
-type GoalState = { cls: "good" | "warn" | "bad"; label: string; icon: string };
-function goalState(g: Goal): GoalState {
-  if (g.done_seconds >= g.target_seconds) return { cls: "good", label: "Done", icon: "✓" };
+// Too early in the week, pace and projections are noise (25 minutes on Monday
+// morning would "project" to 70 hours), so goals only judge pace after a day.
+const MIN_ELAPSED = 1 / 7;
+
+type GoalState = { cls: "good" | "warn" | "bad" | "neutral"; label: string };
+export function goalState(g: Goal): GoalState {
+  if (g.done_seconds >= g.target_seconds) return { cls: "good", label: "Done" };
+  if (g.week_elapsed < MIN_ELAPSED) return { cls: "neutral", label: "Week just started" };
+  const shortfall = g.expected_by_now_seconds - g.done_seconds;
+  // a small absolute gap is not "behind": 30 min or 10% of the target
+  if (shortfall <= Math.max(1800, 0.1 * g.target_seconds)) return { cls: "good", label: "On track" };
   const ratio = g.done_seconds / Math.max(1, g.expected_by_now_seconds);
-  if (ratio >= 0.9) return { cls: "good", label: "On track", icon: "✓" };
-  if (ratio >= 0.6) return { cls: "warn", label: "Behind", icon: "!" };
-  return { cls: "bad", label: "Far behind", icon: "✕" };
+  if (ratio >= 0.6) return { cls: "warn", label: "Behind" };
+  return { cls: "bad", label: "Far behind" };
 }
 
 export default function Insights() {
@@ -48,13 +56,10 @@ export default function Insights() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Insights</h1>
-        <span className="muted">Last {WINDOW_DAYS} days, compared with the {WINDOW_DAYS} before</span>
-      </div>
-      {(report.error || insights.error) && <div className="error">{report.error ?? insights.error}</div>}
+      <PageHeader title="Insights" subtitle={`Last ${WINDOW_DAYS} days, compared with the ${WINDOW_DAYS} before`} />
+      {(report.error || insights.error) && <p className="text-sm text-danger">{report.error ?? insights.error}</p>}
       {r && ins && (r.summary.total_seconds === 0 && ins.goals.length === 0
-        ? <div className="card empty">Track a few days of time and insights will appear here.</div>
+        ? <Card><Card.Content><EmptyNote>Track a few days of time and insights will appear here.</EmptyNote></Card.Content></Card>
         : <Body r={r} ins={ins} />)}
     </>
   );
@@ -66,86 +71,102 @@ function Body({ r, ins }: { r: Report; ins: InsightsData }) {
   return (
     <>
       {obs.length > 0 && (
-        <section className="card">
-          <h2>What stands out</h2>
-          <ul className="observations">{obs.map((o, i) => <li key={i}>{o}</li>)}</ul>
-        </section>
+        <Panel title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-accent" />What stands out</span>}>
+          <ul className="flex flex-col gap-2.5">
+            {obs.map((o, i) => (
+              <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                <span>{o}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
 
-      <section className="card">
-        <div className="card-head"><h2>Weekly goals</h2><span className="muted small">Set targets in Categories · marker = where an even pace would put you now</span></div>
-        {ins.goals.length === 0 ? <div className="empty">No goals yet. Give a category a weekly target to see pace and streaks.</div> :
-          ins.goals.map((g) => <GoalRow key={g.category_id} g={g} />)}
-      </section>
+      <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set targets in Categories">
+        {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give a category a weekly target to see pace and streaks.</EmptyNote> :
+          <div className="flex flex-col divide-y divide-separator">{ins.goals.map((g) => <GoalRow key={g.category_id} g={g} />)}</div>}
+      </Panel>
 
-      <section className="card">
-        <div className="card-head"><h2>Focus</h2><span className="muted small">How your time is split into sessions</span></div>
-        <div className="kpis">
-          <Kpi label="Median session" value={f.median_session_seconds != null ? fmtDuration(f.median_session_seconds) : "–"} sub={f.p90_session_seconds != null ? `90% are under ${fmtDuration(f.p90_session_seconds)}` : ""} />
-          <Kpi label={`Deep work share`} value={fmtPct(f.deep_share)} sub={`time in sessions of ${f.deep_minutes}m+`} />
-          <Kpi label="Fragmented" value={fmtPct(f.fragmented_share)} sub={`time in sessions under ${f.short_minutes}m`} />
-          <Kpi label="Switches per day" value={f.avg_switches_per_day != null ? f.avg_switches_per_day.toFixed(1) : "–"} sub="changes of category" />
-          <Kpi label="Day coverage" value={fmtPct(f.coverage)} sub={f.avg_day_span_seconds != null ? `tracked of an average ${fmtDuration(f.avg_day_span_seconds)} first-to-last span` : ""} />
+      <Panel title="Focus" aside="How your time splits into sessions">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <Stat label="Median session" value={f.median_session_seconds != null ? fmtDuration(f.median_session_seconds) : "–"} sub={f.p90_session_seconds != null ? `90% under ${fmtDuration(f.p90_session_seconds)}` : ""} />
+          <Stat label="Deep work" value={fmtPct(f.deep_share)} sub={`in sessions of ${f.deep_minutes}m+`} />
+          <Stat label="Fragmented" value={fmtPct(f.fragmented_share)} sub={`in sessions under ${f.short_minutes}m`} />
+          <Stat label="Switches / day" value={f.avg_switches_per_day != null ? f.avg_switches_per_day.toFixed(1) : "–"} sub="category changes" />
+          <Stat label="Day coverage" value={fmtPct(f.coverage)} sub={f.avg_day_span_seconds != null ? `of a ${fmtDuration(f.avg_day_span_seconds)} average span` : ""} />
         </div>
-        <h3 style={{ marginTop: 4 }}>Time by session length</h3>
-        <Columns
-          aria="Tracked time by session length"
-          data={f.histogram.map((b) => ({ label: b.bucket, value: b.seconds, detail: `${b.sessions} sessions` }))}
-          format={(v) => fmtDuration(v)}
-        />
-      </section>
+        <div>
+          <h3 className="mb-1 text-xs font-medium text-muted">Time by session length</h3>
+          <Columns aria="Tracked time by session length"
+            data={f.histogram.map((b) => ({ label: b.bucket, value: b.seconds, detail: `${b.sessions} sessions` }))}
+            format={(v) => fmtDuration(v)} />
+        </div>
+      </Panel>
 
-      <section className="card">
-        <div className="card-head"><h2>When you work</h2><span className="muted small">Average minutes tracked in each hour</span></div>
+      <Panel title="When you work" aside="Average minutes tracked in each hour">
         <Heatmap cells={r.heatmap.cells} weekdays={r.heatmap.weekdays} />
-      </section>
+      </Panel>
 
-      <section className="card">
-        <div className="card-head"><h2>Trends</h2><span className="muted small">Daily minutes over completed days · line = 7-day average</span></div>
-        <div className="trends">
+      <Panel title="Trends" aside="Daily minutes over completed days · line = 7-day average">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {ins.trends.map((t) => {
             const lbl = trendLabel(t);
+            const Icon = lbl.dir === "up" ? TrendingUp : lbl.dir === "down" ? TrendingDown : MoveRight;
             return (
-              <div key={t.category_id ?? "none"} className="trend">
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Dot slot={t.color_slot} /><strong>{t.name ?? "Uncategorized"}</strong></div>
-                <div className="small">
-                  <span className={lbl.dir === "up" ? "" : ""}>{lbl.dir === "up" ? "↗ " : lbl.dir === "down" ? "↘ " : ""}{lbl.text}</span>
+              <div key={t.category_id ?? "none"} className="flex flex-col gap-2 rounded-2xl border border-border p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-medium"><Dot slot={t.color_slot} />{t.name ?? "Uncategorized"}</span>
+                  <span className="tnum text-sm text-muted">{Math.round(t.mean_min_per_day)} min/day</span>
                 </div>
+                <span className={`inline-flex items-center gap-1.5 text-xs ${lbl.dir === "up" || lbl.dir === "down" ? "font-medium text-foreground" : "text-muted"}`}>
+                  <Icon size={14} />{lbl.text}
+                </span>
                 <TrendSpark series={t.series} slot={t.color_slot} />
-                <div className="muted small">
-                  avg {Math.round(t.mean_min_per_day)} min/day · {t.active_days}/{t.days} days · {consistency(t.cv)}
-                </div>
+                <span className="text-xs text-muted">{t.active_days}/{t.days} days active · {consistency(t.cv)}</span>
               </div>
             );
           })}
         </div>
-      </section>
+      </Panel>
     </>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-secondary p-3.5">
+      <span className="text-xs font-medium text-muted">{label}</span>
+      <span className="text-2xl font-semibold tracking-tight">{value}</span>
+      {sub && <span className="text-xs text-muted">{sub}</span>}
+    </div>
   );
 }
 
 function GoalRow({ g }: { g: Goal }) {
   const st = goalState(g);
-  const scale = Math.max(g.target_seconds, g.done_seconds) * 1.05;
+  const scale = Math.max(g.target_seconds, g.done_seconds) * 1.04;
+  const Icon = st.cls === "good" ? CircleCheck : st.cls === "warn" ? CircleAlert : st.cls === "bad" ? CircleX : Clock;
   return (
-    <div className="goal">
-      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><Dot slot={g.color_slot} />{g.name}</span>
+    <div className="grid grid-cols-[150px_1fr_200px] items-center gap-5 py-3.5">
+      <span className="flex items-center gap-2 font-medium"><Dot slot={g.color_slot} />{g.name}</span>
       <div>
-        <div className="goal-track" role="img" aria-label={`${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`}>
-          <div className="goal-fill" style={{ width: `${(g.done_seconds / scale) * 100}%`, background: slotColor(g.color_slot) }} />
-          <div className="goal-marker" style={{ left: `${(Math.min(g.expected_by_now_seconds, g.target_seconds) / scale) * 100}%` }} title="Even pace" />
-          <div className="goal-marker" style={{ left: `${(g.target_seconds / scale) * 100}%`, background: "var(--axis)" }} title="Target" />
+        <div className="relative h-3 rounded-full bg-default" role="img" aria-label={`${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`}>
+          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(g.done_seconds / scale) * 100}%`, background: slotColor(g.color_slot) }} />
+          <div className="absolute -inset-y-1 w-0.5 rounded bg-foreground" style={{ left: `${(Math.min(g.expected_by_now_seconds, g.target_seconds) / scale) * 100}%` }} title="Even pace" />
+          <div className="absolute -inset-y-1 w-0.5 rounded bg-[var(--axis)]" style={{ left: `${(g.target_seconds / scale) * 100}%` }} title="Target" />
         </div>
-        <div className="muted small" style={{ marginTop: 4 }}>
-          {fmtDuration(g.done_seconds)} of {fmtDuration(g.target_seconds)} · at this pace ≈ {fmtDuration(g.projected_seconds)} by Sunday
-          {g.streak_weeks > 0 && ` · ${g.streak_weeks}-week streak`}
+        <div className="mt-1.5 text-xs text-muted">
+          <span className="tnum font-medium text-foreground">{fmtDuration(g.done_seconds)}</span> of {fmtDuration(g.target_seconds)} · {g.week_elapsed >= MIN_ELAPSED ? <>on pace for ≈ {fmtDuration(g.projected_seconds)} by Sunday</> : <>{fmtDuration(g.target_seconds - g.done_seconds)} to go this week</>}
+          {g.streak_weeks > 0 && <> · <Flame size={12} className="inline -translate-y-px" /> {g.streak_weeks}-week streak</>}
         </div>
       </div>
-      <span className={`status ${st.cls}`}>
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden><circle cx="7" cy="7" r="7" fill={st.cls === "good" ? "var(--good)" : st.cls === "warn" ? "var(--warning)" : "var(--critical)"} /><text x="7" y="10.5" textAnchor="middle" fontSize="10" fontWeight="700" fill={st.cls === "warn" ? "#0b0b0b" : "#fff"}>{st.icon}</text></svg>
-        {st.label}
-        {st.cls !== "good" && <span className="muted" style={{ fontWeight: 400 }}>· {fmtDuration(Math.max(0, g.expected_by_now_seconds - g.done_seconds))} to catch up</span>}
-      </span>
+      <div className="flex flex-col items-end gap-1">
+        <Chip size="sm" variant="soft" color={st.cls === "good" ? "success" : st.cls === "warn" ? "warning" : st.cls === "bad" ? "danger" : "default"} className="gap-1">
+          <Icon size={13} /><Chip.Label>{st.label}</Chip.Label>
+        </Chip>
+        {(st.cls === "warn" || st.cls === "bad") && <span className="text-xs text-muted">{fmtDuration(Math.max(0, g.expected_by_now_seconds - g.done_seconds))} to catch up</span>}
+      </div>
     </div>
   );
 }
@@ -169,7 +190,7 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
     out.push(<>{name(c.name)}: {fmtDuration(Math.abs(d))} {d > 0 ? "more" : "less"} than the {WINDOW_DAYS} days before ({fmtDuration(c.prev_seconds)} → {fmtDuration(c.seconds)}).</>);
   }
 
-  const behind = ins.goals.filter((g) => g.done_seconds < g.target_seconds && g.done_seconds < 0.6 * g.expected_by_now_seconds && g.week_elapsed > 0.2);
+  const behind = ins.goals.filter((g) => goalState(g).cls === "bad");
   for (const g of behind) {
     out.push(<>{name(g.name)} is behind this week: {fmtDuration(g.done_seconds)} done, an even pace would be {fmtDuration(g.expected_by_now_seconds)} by now.</>);
   }
@@ -200,7 +221,7 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
     out.push(<>{fmtPct(f.deep_share)} of your time is in sessions of {f.deep_minutes}+ minutes. Most of your work happens in long blocks.</>);
   }
   if (f.coverage != null && f.coverage < 0.7 && f.avg_day_span_seconds) {
-    out.push(<>Only {fmtPct(f.coverage)} of your average day (first to last entry) is tracked. The <em>Fill</em> buttons on the Track page help close the gaps.</>);
+    out.push(<>Only {fmtPct(f.coverage)} of your average day (first to last entry) is tracked. The <strong>Fill</strong> buttons on the Track tab help close the gaps.</>);
   }
   return out;
 }

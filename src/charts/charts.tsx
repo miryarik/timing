@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Slot } from "../api";
 import { Dot, slotColor } from "../shared";
 import { fmtDuration, fmtHours } from "../time";
-import { Tooltip, hourTicks, topRoundedRect, useWidth, type Tip } from "./common";
+import { VizTooltip, hourTicks, topRoundedRect, useWidth, type Tip } from "./common";
 
 export interface Series { key: string; name: string; slot: Slot | null }
 
@@ -65,7 +65,7 @@ export function StackedDays({ days, series, value, labelFor }: {
                         {segs.slice().reverse().map(({ s, v }) => (
                           <div key={s.key} className="t-row"><span><Dot slot={s.slot} />{s.name}</span><span className="tnum">{fmtDuration(v)}</span></div>
                         ))}
-                        {segs.length === 0 && <div className="muted">Nothing tracked</div>}
+                        {segs.length === 0 && <div className="text-muted">Nothing tracked</div>}
                       </>
                     ) });
                   }} />
@@ -74,15 +74,15 @@ export function StackedDays({ days, series, value, labelFor }: {
           })}
         </svg>
       )}
-      <Tooltip tip={tip} />
+      <VizTooltip tip={tip} />
     </div>
   );
 }
 
 export function Legend({ series }: { series: Series[] }) {
   return (
-    <div className="legend">
-      {series.map((s) => <span key={s.key}><Dot slot={s.slot} />{s.name}</span>)}
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      {series.map((s) => <span key={s.key} className="inline-flex items-center gap-1.5"><Dot slot={s.slot} />{s.name}</span>)}
     </div>
   );
 }
@@ -124,12 +124,12 @@ export function Heatmap({ cells, weekdays }: { cells: { dow: number; hour: numbe
           }))}
         </svg>
       )}
-      <div className="legend" style={{ marginTop: 6 }}>
-        <span>Less</span>
-        {Array.from({ length: steps + 1 }, (_, i) => <span key={i} className="dot" style={{ background: `var(--q${i})`, borderRadius: 3 }} />)}
-        <span>More (max {Math.round(maxAvg)} min/hour)</span>
+      <div className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+        <span className="mr-1">Less</span>
+        {Array.from({ length: steps + 1 }, (_, i) => <span key={i} className="inline-block size-3 rounded-[3px]" style={{ background: `var(--q${i})` }} />)}
+        <span className="ml-1">More · darkest = {Math.round(maxAvg)} min in the hour</span>
       </div>
-      <Tooltip tip={tip} />
+      <VizTooltip tip={tip} />
     </div>
   );
 }
@@ -153,19 +153,19 @@ export function Columns({ data, format, aria }: { data: { label: string; value: 
             return (
               <g key={d.label}>
                 <path d={topRoundedRect(cx - bw / 2, H - B - h, bw, h, 4)} fill="var(--s1)" />
-                <text x={cx} y={H - B - h - 4} textAnchor="middle" style={{ fill: "var(--ink)" }} className="tnum">{format(d.value)}</text>
+                <text x={cx} y={H - B - h - 4} textAnchor="middle" style={{ fill: "var(--foreground)" }} className="tnum">{format(d.value)}</text>
                 <text x={cx} y={H - 5} textAnchor="middle">{d.label}</text>
                 <rect x={band * i} y={0} width={band} height={H - B} fill="transparent"
                   onMouseMove={(ev) => {
                     const r = ref.current!.getBoundingClientRect();
-                    setTip({ x: ev.clientX - r.left, y: H - B - h, content: <><div className="t-head">{d.label}</div><div>{format(d.value)}</div>{d.detail && <div className="muted">{d.detail}</div>}</> });
+                    setTip({ x: ev.clientX - r.left, y: H - B - h, content: <><div className="t-head">{d.label}</div><div>{format(d.value)}</div>{d.detail && <div className="text-muted">{d.detail}</div>}</> });
                   }} />
               </g>
             );
           })}
         </svg>
       )}
-      <Tooltip tip={tip} />
+      <VizTooltip tip={tip} />
     </div>
   );
 }
@@ -203,7 +203,7 @@ export function TrendSpark({ series, slot }: { series: { day: string; minutes: n
         </svg>
       )}
       {i !== null && (
-        <Tooltip tip={{ x: Math.min(Math.max(x(i), 70), width - 70), y: 0, content: (
+        <VizTooltip tip={{ x: Math.min(Math.max(x(i), 70), width - 70), y: 0, content: (
           <><div className="t-head">{new Date(series[i].day + "T00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</div>
             <div className="t-row"><span>That day</span><span className="tnum">{Math.round(series[i].minutes)} min</span></div>
             <div className="t-row"><span>7-day avg</span><span className="tnum">{Math.round(series[i].rolling7)} min</span></div></>

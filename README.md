@@ -2,7 +2,7 @@
 
 Desktop time tracker: log time with minimal friction, see where it went, and use the numbers to manage yourself.
 
-Stack: **Tauri 2** (Rust) · **React + TypeScript** (Vite) · **PostgreSQL**. Analytics are SQL functions in Postgres; the Rust layer only binds arguments and passes JSON through.
+Stack: **Tauri 2** (Rust) · **React + TypeScript** (Vite) with **HeroUI v3** + Tailwind v4 · **PostgreSQL**. Analytics are SQL functions in Postgres; the Rust layer only binds arguments and passes JSON through.
 
 ## Setup (Ubuntu)
 
@@ -35,7 +35,7 @@ Type in the quick-entry bar on **Track** (press `/` to focus it):
 | `lunch 12:30-13:15` | logs that block today (last night if it hasn't started yet) |
 | `read @reading` | an unknown `@word` creates the category |
 
-`Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch views.
+`Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode.
 
 - **Breakdown**: totals, change vs. the previous period, time per category, day-by-day stacked bars (with a table view), top activities, tags.
 - **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.

@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Card, Table, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { ArrowDownRight, ArrowUpRight, BarChart3, Minus, Table2 } from "lucide-react";
 import { api, type CategoryRow, type Report } from "../api";
 import { Legend, StackedDays, type Series } from "../charts/charts";
-import { CategoryChip, Dot, useApp, useLoad } from "../shared";
+import { CategoryChip, Dot, EmptyNote, PageHeader, Panel, useApp, useLoad } from "../shared";
 import { RANGE_KEYS, daysIn, fmtDuration, fmtHours, fmtPct, makeRange, type RangeKey } from "../time";
 
 const OTHER = "other";
@@ -22,6 +24,17 @@ export function seriesFor(rows: CategoryRow[]): { series: Series[]; map: (id: nu
   return { series, map: (id) => (keptKeys.has(keyOf(id)) ? keyOf(id) : OTHER) };
 }
 
+export function Segmented<K extends string>({ value, onChange, options, label, size = "sm" }: {
+  value: K; onChange: (k: K) => void; options: { key: K; label: ReactNode }[]; label: string; size?: "sm" | "md";
+}) {
+  return (
+    <ToggleButtonGroup aria-label={label} size={size} selectionMode="single" disallowEmptySelection
+      selectedKeys={[value]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k != null) onChange(k as K); }}>
+      {options.map((o) => <ToggleButton key={o.key} id={o.key}>{o.label}</ToggleButton>)}
+    </ToggleButtonGroup>
+  );
+}
+
 export default function Breakdown() {
   const { version } = useApp();
   const [rangeKey, setRangeKey] = useState<RangeKey>("last7");
@@ -30,19 +43,39 @@ export default function Breakdown() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Breakdown</h1>
-        <div className="segmented" role="tablist">
-          {RANGE_KEYS.map((k) => (
-            <button key={k} className={k === rangeKey ? "on" : ""} onClick={() => setRangeKey(k)}>{makeRange(k).label}</button>
-          ))}
-        </div>
-      </div>
-      {error && <div className="error">{error}</div>}
+      <PageHeader title="Breakdown" subtitle="Where your time went, compared with the period before">
+        <Segmented label="Range" value={rangeKey} onChange={setRangeKey} options={RANGE_KEYS.map((k) => ({ key: k, label: makeRange(k).label }))} />
+      </PageHeader>
+      {error && <p className="text-sm text-danger">{error}</p>}
       {data && (data.summary.total_seconds === 0
-        ? <div className="card empty">Nothing tracked in this range yet.</div>
+        ? <Card><Card.Content><EmptyNote>Nothing tracked in this range yet.</EmptyNote></Card.Content></Card>
         : <Body data={data} from={range.from} to={range.to} label={range.label} multiDay={rangeKey !== "today"} />)}
     </>
+  );
+}
+
+export function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <Card>
+      <Card.Content className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted">{label}</span>
+        <span className="text-3xl font-semibold tracking-tight">{value}</span>
+        {sub && <span className="text-xs text-muted">{sub}</span>}
+      </Card.Content>
+    </Card>
+  );
+}
+
+export function Delta({ seconds, pct }: { seconds?: number; pct?: number | null }) {
+  const v = pct ?? seconds ?? 0;
+  if (pct === null || (seconds !== undefined && Math.abs(seconds) < 60)) {
+    return <span className="inline-flex items-center gap-0.5 text-muted"><Minus size={12} />{pct === null ? "new" : "same"}</span>;
+  }
+  const Icon = v > 0 ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className="inline-flex items-center gap-0.5 text-muted">
+      <Icon size={12} />{pct != null ? `${Math.abs(pct)}%` : fmtDuration(Math.abs(seconds!))}
+    </span>
   );
 }
 
@@ -55,113 +88,127 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
     data.daily.forEach((r) => { const k = `${r.day}|${map(r.category_id)}`; m.set(k, (m.get(k) ?? 0) + r.seconds); });
     return m;
   }, [data.daily, map]);
-  const [showTable, setShowTable] = useState(false);
+  const [mode, setMode] = useState<"chart" | "table">("chart");
   const maxCat = Math.max(...data.by_category.map((c) => c.seconds));
   const dayLabel = (d: string) => new Date(d + "T00:00").toLocaleDateString([], days.length <= 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
 
   return (
     <>
-      <div className="kpis">
-        <Kpi label="Tracked" value={fmtDuration(s.total_seconds)} sub={<Change pct={s.change_pct} prev={s.prev_total_seconds} />} />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi label="Tracked" value={fmtDuration(s.total_seconds)} sub={<><Delta pct={s.change_pct} /> vs {fmtDuration(s.prev_total_seconds)} before</>} />
         <Kpi label="Per day" value={fmtDuration(s.avg_per_day)} sub={`${fmtDuration(s.avg_per_active_day)} on days you tracked`} />
-        <Kpi label="Active days" value={`${s.active_days} / ${s.days_in_range}`} sub={`${s.prev_active_days} in the period before`} />
-        <Kpi label="Sessions" value={String(data.focus.sessions)} sub={data.focus.median_session_seconds != null ? `median ${fmtDuration(data.focus.median_session_seconds)}` : ""} />
+        <Kpi label="Active days" value={<>{s.active_days}<span className="text-lg text-muted"> / {s.days_in_range}</span></>} sub={`${s.prev_active_days} in the period before`} />
+        <Kpi label="Sessions" value={data.focus.sessions} sub={data.focus.median_session_seconds != null ? `median ${fmtDuration(data.focus.median_session_seconds)}` : ""} />
       </div>
 
-      <section className="card">
-        <div className="card-head"><h2>Where the time went</h2><span className="muted small">{label} · change vs the period before</span></div>
-        <div className="barlist">
-          {data.by_category.map((c) => {
-            const d = c.seconds - c.prev_seconds;
-            return (
-              <div key={keyOf(c.category_id)} className="barlist-row">
-                <span className="name"><Dot slot={c.category_id == null ? null : c.color_slot} /><span>{c.name ?? "Uncategorized"}</span></span>
-                <div className="barlist-track"><div className="barlist-fill" style={{ width: `${(c.seconds / maxCat) * 100}%`, background: `var(--s${c.category_id == null ? 0 : c.color_slot})` }} /></div>
-                <span className="val">
-                  <strong>{fmtDuration(c.seconds)}</strong> <span className="muted">{fmtPct(c.share)}</span>
-                  <br /><span className="muted small">{Math.abs(d) < 60 ? "no change" : `${d > 0 ? "▲" : "▼"} ${fmtDuration(Math.abs(d))}`}</span>
-                </span>
+      <Panel title="Where the time went" aside={<>{label} · change vs the period before</>}>
+        <div className="flex flex-col gap-3">
+          {data.by_category.map((c) => (
+            <div key={keyOf(c.category_id)} className="grid grid-cols-[160px_1fr_auto] items-center gap-4">
+              <span className="flex min-w-0 items-center gap-2 text-sm"><Dot slot={c.category_id == null ? null : c.color_slot} /><span className="truncate">{c.name ?? "Uncategorized"}</span></span>
+              <div className="h-3">
+                <div className="h-full min-w-0.5 rounded-r-[4px]" style={{ width: `${(c.seconds / maxCat) * 100}%`, background: `var(--s${c.category_id == null ? 0 : c.color_slot})` }} />
               </div>
-            );
-          })}
+              <span className="tnum flex items-baseline justify-end gap-2 text-sm whitespace-nowrap">
+                <strong className="w-16 text-right">{fmtDuration(c.seconds)}</strong>
+                <span className="w-9 text-right text-xs text-muted">{fmtPct(c.share)}</span>
+                <span className="w-20 text-right text-xs"><Delta seconds={c.seconds - c.prev_seconds} /></span>
+              </span>
+            </div>
+          ))}
         </div>
-      </section>
+      </Panel>
 
       {multiDay && (
-        <section className="card">
-          <div className="card-head">
-            <h2>Day by day</h2>
-            <button className="btn ghost small" onClick={() => setShowTable(!showTable)}>{showTable ? "Chart" : "Table"}</button>
-          </div>
-          {showTable ? (
-            <div style={{ overflowX: "auto" }}>
-              <table className="data">
-                <thead><tr><th>Day</th>{series.map((x) => <th key={x.key} className="num">{x.name}</th>)}<th className="num">Total</th></tr></thead>
-                <tbody>
-                  {days.map((d) => {
-                    const vals = series.map((x) => byDay.get(`${d}|${x.key}`) ?? 0);
-                    return <tr key={d}><td>{new Date(d + "T00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</td>
-                      {vals.map((v, i) => <td key={i} className="num">{v ? fmtHours(v) : "–"}</td>)}
-                      <td className="num"><strong>{fmtHours(vals.reduce((a, b) => a + b, 0))}</strong></td></tr>;
-                  })}
-                </tbody>
-              </table>
-            </div>
+        <Panel title="Day by day" aside={
+          <Segmented label="View" value={mode} onChange={setMode}
+            options={[{ key: "chart", label: <><BarChart3 size={14} /> Chart</> }, { key: "table", label: <><Table2 size={14} /> Table</> }]} />
+        }>
+          {mode === "table" ? (
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Hours per day by category">
+                  <Table.Header>
+                    <Table.Column isRowHeader>Day</Table.Column>
+                    {series.map((x) => <Table.Column key={x.key} className="text-right">{x.name}</Table.Column>)}
+                    <Table.Column className="text-right">Total</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {days.map((d) => {
+                      const vals = series.map((x) => byDay.get(`${d}|${x.key}`) ?? 0);
+                      return (
+                        <Table.Row key={d}>
+                          <Table.Cell>{new Date(d + "T00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</Table.Cell>
+                          {vals.map((v, i) => <Table.Cell key={i} className="tnum text-right">{v ? fmtHours(v) : "–"}</Table.Cell>)}
+                          <Table.Cell className="tnum text-right font-semibold">{fmtHours(vals.reduce((a, b) => a + b, 0))}</Table.Cell>
+                        </Table.Row>
+                      );
+                    })}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
           ) : (
             <>
               <Legend series={series} />
               <StackedDays days={days} series={series} value={(d, k) => byDay.get(`${d}|${k}`) ?? 0} labelFor={dayLabel} />
             </>
           )}
-        </section>
+        </Panel>
       )}
 
-      <div className="grid-2">
-        <section className="card">
-          <h2>Top activities</h2>
-          <table className="data">
-            <thead><tr><th>Activity</th><th>Category</th><th className="num">Sessions</th><th className="num">Time</th></tr></thead>
-            <tbody>
-              {data.top_activities.map((a, i) => (
-                <tr key={i}>
-                  <td>{a.description ?? <span className="muted">Untitled</span>}</td>
-                  <td><CategoryChip name={a.category_name} slot={a.color_slot} /></td>
-                  <td className="num">{a.sessions}</td>
-                  <td className="num">{fmtDuration(a.seconds)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="card">
-          <h2>Tags</h2>
-          {data.by_tag.length === 0 ? <div className="empty">No tagged entries. Add <code>#tag</code> when logging.</div> : (
-            <table className="data">
-              <thead><tr><th>Tag</th><th className="num">Sessions</th><th className="num">Time</th><th className="num">Share</th></tr></thead>
-              <tbody>
-                {data.by_tag.map((t) => (
-                  <tr key={t.tag}><td>#{t.tag}</td><td className="num">{t.sessions}</td><td className="num">{fmtDuration(t.seconds)}</td><td className="num">{fmtPct(t.seconds / s.total_seconds)}</td></tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
+        <Panel title="Top activities">
+          <Table variant="secondary">
+            <Table.ScrollContainer>
+              <Table.Content aria-label="Top activities">
+                <Table.Header>
+                  <Table.Column isRowHeader>Activity</Table.Column>
+                  <Table.Column>Category</Table.Column>
+                  <Table.Column className="text-right">Sessions</Table.Column>
+                  <Table.Column className="text-right">Time</Table.Column>
+                </Table.Header>
+                <Table.Body>
+                  {data.top_activities.map((a, i) => (
+                    <Table.Row key={i}>
+                      <Table.Cell>{a.description ?? <span className="text-muted">Untitled</span>}</Table.Cell>
+                      <Table.Cell><CategoryChip name={a.category_name} slot={a.color_slot} /></Table.Cell>
+                      <Table.Cell className="tnum text-right">{a.sessions}</Table.Cell>
+                      <Table.Cell className="tnum text-right">{fmtDuration(a.seconds)}</Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Content>
+            </Table.ScrollContainer>
+          </Table>
+        </Panel>
+        <Panel title="Tags">
+          {data.by_tag.length === 0 ? <EmptyNote>No tagged entries yet. Add #tag when logging.</EmptyNote> : (
+            <Table variant="secondary">
+              <Table.ScrollContainer>
+                <Table.Content aria-label="Time by tag">
+                  <Table.Header>
+                    <Table.Column isRowHeader>Tag</Table.Column>
+                    <Table.Column className="text-right">Sessions</Table.Column>
+                    <Table.Column className="text-right">Time</Table.Column>
+                    <Table.Column className="text-right">Share</Table.Column>
+                  </Table.Header>
+                  <Table.Body>
+                    {data.by_tag.map((t) => (
+                      <Table.Row key={t.tag}>
+                        <Table.Cell>#{t.tag}</Table.Cell>
+                        <Table.Cell className="tnum text-right">{t.sessions}</Table.Cell>
+                        <Table.Cell className="tnum text-right">{fmtDuration(t.seconds)}</Table.Cell>
+                        <Table.Cell className="tnum text-right">{fmtPct(t.seconds / s.total_seconds)}</Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Content>
+              </Table.ScrollContainer>
+            </Table>
           )}
-        </section>
+        </Panel>
       </div>
     </>
   );
-}
-
-export function Kpi({ label, value, sub }: { label: string; value: string; sub?: React.ReactNode }) {
-  return (
-    <div className="kpi">
-      <h3>{label}</h3>
-      <span className="v">{value}</span>
-      {sub && <span className="sub">{sub}</span>}
-    </div>
-  );
-}
-
-function Change({ pct, prev }: { pct: number | null; prev: number }) {
-  if (pct == null) return <>nothing in the period before</>;
-  return <>{pct >= 0 ? "▲" : "▼"} {Math.abs(pct)}% vs {fmtDuration(prev)} before</>;
 }
