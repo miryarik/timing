@@ -230,17 +230,3 @@ returns json language sql stable as $$
             from per_day where day < (now() at time zone p_tz)::date)
     )
 $$;
-
--- These queries run in milliseconds, but generate_series makes the planner
--- overestimate their cost, so JIT kicks in and spends ~2s compiling them.
--- Turn JIT off for every analytics entry point (the json-returning functions).
-do $$
-declare f regprocedure;
-begin
-    for f in select p.oid::regprocedure from pg_proc p
-             join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'analytics' and p.prorettype = 'json'::regtype
-    loop
-        execute format('alter function %s set jit = off', f);
-    end loop;
-end $$;
