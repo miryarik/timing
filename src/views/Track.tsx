@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Button, Card, Chip, InputGroup, Kbd, ListBox, Select, TextField, TimeField, Tooltip, toast, Input } from "@heroui/react";
+import { Button, Card, Chip, InputGroup, Kbd, Label, ListBox, Select, Switch, TextField, TimeField, Tooltip, toast, Input } from "@heroui/react";
 import { Time } from "@internationalized/date";
-import { ChevronLeft, ChevronRight, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
-import { api, type Category, type Entry, type Recent, type Slot } from "../api";
+import { ChevronLeft, ChevronRight, Flag, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
+import { api, type Category, type Entry, type NegReason, type NegSpan, type Recent, type Slot } from "../api";
 import { CategoryChip, Dot, EmptyNote, TagList, slotColor, useApp, useLoad, useNow } from "../shared";
 import {
   addDays, fmtClock, fmtDay, fmtDuration, fmtTime, parseQuick, startOfDay, type Parsed,
@@ -27,6 +27,8 @@ export default function Track() {
 
   const entries = useLoad(() => api.listEntries(day, addDays(day, 1)), [day.getTime(), version]);
   const recents = useLoad(() => api.recentActivities(8), [version]);
+  const neg = useLoad(() => api.negativeSpans(day, addDays(day, 1)), [day.getTime(), version]);
+  const spans = neg.data ?? [];
   const isToday = day.getTime() === startOfDay(new Date()).getTime();
 
   const openNew = (start: Date, end: Date) => { setDraft({ start, end }); setEditing("new"); };
@@ -46,6 +48,7 @@ export default function Track() {
             {!isToday && <Button size="sm" variant="ghost" onPress={() => setDay(startOfDay(new Date()))}>Today</Button>}
           </div>
           <div className="flex items-center gap-3">
+            <DayNegative spans={spans} />
             <DayTotal entries={entries.data ?? []} day={day} />
             <Button size="sm" variant="secondary" onPress={() => {
               const end = new Date(Math.min(Date.now(), addDays(day, 1).getTime() - 60000));
@@ -56,14 +59,14 @@ export default function Track() {
           </div>
         </Card.Header>
         <Card.Content className="flex flex-col gap-3">
-          <DayStrip entries={entries.data ?? []} day={day} />
+          <DayStrip entries={entries.data ?? []} day={day} spans={spans} />
           {editing === "new" && draft && (
             <EntryEditor
-              initial={{ description: "", category_id: null, tags: [], started_at: draft.start.toISOString(), ended_at: draft.end.toISOString() }}
+              initial={{ description: "", category_id: null, tags: [], flagged: false, started_at: draft.start.toISOString(), ended_at: draft.end.toISOString() }}
               onDone={() => { setEditing(null); setDraft(null); }}
             />
           )}
-          <EntryList entries={entries.data ?? []} day={day} editing={editing} setEditing={setEditing} onFillGap={openNew} />
+          <EntryList entries={entries.data ?? []} spans={spans} day={day} editing={editing} setEditing={setEditing} onFillGap={openNew} />
           {entries.error && <p className="text-sm text-danger">{entries.error}</p>}
         </Card.Content>
       </Card>
@@ -107,10 +110,10 @@ function QuickEntry() {
     const r = await act(async () => {
       let categoryId = p.category?.id ?? null;
       if (p.newCategory) {
-        const c = await api.createCategory({ name: p.newCategory, colorSlot: nextSlot(categories), weeklyTargetMinutes: null });
+        const c = await api.createCategory({ name: p.newCategory, colorSlot: nextSlot(categories), weeklyTargetMinutes: null, dailyLimitMinutes: null });
         categoryId = c.id;
       }
-      const base = { description: p.description, categoryId, tags: p.tags };
+      const base = { description: p.description, categoryId, tags: p.tags, flagged: p.flagged };
       if (p.range) return api.createEntry({ ...base, startedAt: p.range.start, endedAt: p.range.end });
       if (p.durationMin) {
         // a block "ending now" goes just before a running timer rather than over it
@@ -168,6 +171,7 @@ function QuickEntry() {
             <Hint k="#">tag</Hint>
             <Hint k="25m">log time just spent</Hint>
             <Hint k="9:00-10:30">log a past block</Hint>
+            <Hint k="!">mark as negative</Hint>
             <Hint k="↵">start timer</Hint>
             <Hint k="/">focus here</Hint>
           </div>
@@ -192,8 +196,23 @@ function Preview({ p }: { p: Parsed }) {
       {p.category && <CategoryChip name={p.category.name} slot={p.category.color_slot} />}
       {p.newCategory && <Chip size="sm" variant="tertiary"><Chip.Label>+ new category “{p.newCategory}”</Chip.Label></Chip>}
       <TagList tags={p.tags} />
+      {p.flagged && <NegChip label="Negative" />}
     </div>
   );
+}
+
+/** Negative-time marker: status color, always with an icon and a text label. */
+export function NegChip({ label }: { label: string }) {
+  return (
+    <Chip size="sm" variant="soft" color="danger" className="gap-1">
+      <Flag size={11} /><Chip.Label>{label}</Chip.Label>
+    </Chip>
+  );
+}
+
+function negLabel(reason: NegReason, seconds: number, total: number) {
+  if (reason === "over_limit") return `${fmtDuration(seconds)} over limit`;
+  return seconds < total - 60 ? `${fmtDuration(seconds)} negative` : "Negative";
 }
 
 // --- timer --------------------------------------------------------------------
@@ -212,6 +231,7 @@ function RunningTimer({ entry }: { entry: Entry }) {
           <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <CategoryChip name={entry.category_name} slot={entry.color_slot} />
             <TagList tags={entry.tags} />
+            {entry.flagged && <NegChip label="Negative" />}
             <span>since {fmtTime(entry.started_at)}</span>
           </span>
         </div>
@@ -232,7 +252,7 @@ function Recents({ items }: { items: Recent[] }) {
         const same = !!current && current.description === r.description && current.category_id === r.category_id;
         return (
           <Button key={i} size="sm" variant="tertiary" isDisabled={same} className="rounded-full"
-            onPress={() => act(() => api.startTimer({ description: r.description, categoryId: r.category_id, tags: r.tags }))}>
+            onPress={() => act(() => api.startTimer({ description: r.description, categoryId: r.category_id, tags: r.tags, flagged: r.flagged }))}>
             <Dot slot={r.color_slot} size={8} />
             {r.description || r.category_name}
           </Button>
@@ -256,8 +276,15 @@ function DayTotal({ entries, day }: { entries: Entry[]; day: Date }) {
   return <span className="tnum text-sm text-muted">Total <strong className="text-foreground">{fmtDuration(total)}</strong></span>;
 }
 
+function DayNegative({ spans }: { spans: NegSpan[] }) {
+  const now = useNow(30000);
+  const total = spans.reduce((s, x) => s + (Math.min(new Date(x.end).getTime(), now.getTime()) - new Date(x.start).getTime()) / 1000, 0);
+  if (total < 60) return null;
+  return <span className="tnum inline-flex items-center gap-1 text-sm text-danger"><Flag size={13} />Negative <strong>{fmtDuration(total)}</strong></span>;
+}
+
 /** 24-hour strip: each entry is a block at its position in the day. */
-function DayStrip({ entries, day }: { entries: Entry[]; day: Date }) {
+function DayStrip({ entries, day, spans }: { entries: Entry[]; day: Date; spans: NegSpan[] }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<Tip | null>(null);
   const now = useNow(30000);
@@ -268,6 +295,13 @@ function DayStrip({ entries, day }: { entries: Entry[]; day: Date }) {
     <div className="chart" ref={ref} onMouseLeave={() => setTip(null)}>
       {width > 0 && (
         <svg width={width} height={H + 18} role="img" aria-label="Timeline of the day">
+          <defs>
+            {/* texture, not just color, marks negative time (CVD / print safe) */}
+            <pattern id="neg-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="6" height="6" fill="var(--status-critical)" opacity="0.35" />
+              <line x1="0" y1="0" x2="0" y2="6" stroke="var(--status-critical)" strokeWidth="3" />
+            </pattern>
+          </defs>
           <rect x={0} y={0} width={width} height={H} rx={8} fill="var(--q0)" />
           {hours.map((h) => (
             <g key={h}>
@@ -293,6 +327,12 @@ function DayStrip({ entries, day }: { entries: Entry[]; day: Date }) {
                 }} />
             );
           })}
+          {spans.map((sp, i) => {
+            const a = Math.max(new Date(sp.start).getTime(), day.getTime());
+            const b = Math.min(new Date(sp.end).getTime(), now.getTime(), addDays(day, 1).getTime());
+            if (b <= a) return null;
+            return <rect key={i} x={x(a)} y={4} width={Math.max(2, x(b) - x(a) - 1)} height={H - 8} rx={4} fill="url(#neg-hatch)" pointerEvents="none" />;
+          })}
           {day.getTime() === startOfDay(now).getTime() && (
             <line x1={x(now.getTime())} x2={x(now.getTime())} y1={-3} y2={H + 3} stroke="var(--foreground)" strokeWidth={1.5} />
           )}
@@ -314,8 +354,8 @@ function IconAction({ label, onPress, children, danger }: { label: string; onPre
   );
 }
 
-function EntryList({ entries, day, editing, setEditing, onFillGap }: {
-  entries: Entry[]; day: Date; editing: number | "new" | null;
+function EntryList({ entries, spans, day, editing, setEditing, onFillGap }: {
+  entries: Entry[]; spans: NegSpan[]; day: Date; editing: number | "new" | null;
   setEditing: (v: number | "new" | null) => void; onFillGap: (start: Date, end: Date) => void;
 }) {
   const { act } = useApp();
@@ -334,7 +374,7 @@ function EntryList({ entries, day, editing, setEditing, onFillGap }: {
           children: "Undo",
           onPress: () => {
             toast.close(id);
-            act(() => api.createEntry({ description: e.description, categoryId: e.category_id, tags: e.tags, startedAt: new Date(e.started_at), endedAt: new Date(e.ended_at!) }));
+            act(() => api.createEntry({ description: e.description, categoryId: e.category_id, tags: e.tags, flagged: e.flagged, startedAt: new Date(e.started_at), endedAt: new Date(e.ended_at!) }));
           },
         },
       });
@@ -342,6 +382,13 @@ function EntryList({ entries, day, editing, setEditing, onFillGap }: {
       toast("Running timer discarded");
     }
   };
+
+  const negByEntry = new Map<number, { reason: NegReason; seconds: number }>();
+  spans.forEach((sp) => {
+    const secs = (Math.min(new Date(sp.end).getTime(), now.getTime()) - new Date(sp.start).getTime()) / 1000;
+    const cur = negByEntry.get(sp.entry_id);
+    negByEntry.set(sp.entry_id, { reason: sp.reason, seconds: (cur?.seconds ?? 0) + secs });
+  });
 
   // entries arrive newest first; show gaps between consecutive ones
   const rows: ReactNode[] = [];
@@ -356,11 +403,12 @@ function EntryList({ entries, day, editing, setEditing, onFillGap }: {
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate">{e.description || <span className="text-muted">Untitled</span>}</span>
           <TagList tags={e.tags} />
+          {negByEntry.has(e.id) && <NegChip label={negLabel(negByEntry.get(e.id)!.reason, negByEntry.get(e.id)!.seconds, secs)} />}
         </span>
         <CategoryChip name={e.category_name} slot={e.color_slot} />
         <span className={`tnum text-right ${e.ended_at ? "" : "font-semibold text-accent"}`}>{e.ended_at ? fmtDuration(secs) : fmtClock(secs)}</span>
         <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-          <IconAction label="Continue this" onPress={() => act(() => api.startTimer({ description: e.description, categoryId: e.category_id, tags: e.tags }))}><Play size={14} /></IconAction>
+          <IconAction label="Continue this" onPress={() => act(() => api.startTimer({ description: e.description, categoryId: e.category_id, tags: e.tags, flagged: e.flagged }))}><Play size={14} /></IconAction>
           <IconAction label="Edit" onPress={() => setEditing(e.id)}><Pencil size={14} /></IconAction>
           <IconAction label="Delete" danger onPress={() => remove(e)}><Trash2 size={14} /></IconAction>
         </span>
@@ -385,7 +433,7 @@ function EntryList({ entries, day, editing, setEditing, onFillGap }: {
 
 // --- editor ---------------------------------------------------------------------
 
-type EditInit = Pick<Entry, "description" | "category_id" | "tags" | "started_at" | "ended_at"> & { id?: number };
+type EditInit = Pick<Entry, "description" | "category_id" | "tags" | "flagged" | "started_at" | "ended_at"> & { id?: number };
 
 const toTime = (d: Date) => new Time(d.getHours(), d.getMinutes());
 const atTime = (base: Date, t: Time) => new Date(base.getFullYear(), base.getMonth(), base.getDate(), t.hour, t.minute);
@@ -398,6 +446,7 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
   const [tags, setTags] = useState(initial.tags.map((t) => `#${t}`).join(" "));
   const [start, setStart] = useState<Time>(toTime(start0));
   const [end, setEnd] = useState<Time | null>(initial.ended_at ? toTime(new Date(initial.ended_at)) : null);
+  const [flagged, setFlagged] = useState(initial.flagged);
   const running = initial.id !== undefined && !initial.ended_at;
   const options = categories.filter((c) => !c.archived || c.id === categoryId);
 
@@ -405,7 +454,7 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
     const s = atTime(start0, start);
     let e: Date | null = end ? atTime(start0, end) : null;
     if (e && e <= s) e = addDays(e, 1); // ends after midnight
-    const body = { description, categoryId, tags: tags.split(/[\s,]+/).filter(Boolean), startedAt: s };
+    const body = { description, categoryId, tags: tags.split(/[\s,]+/).filter(Boolean), startedAt: s, flagged };
     if (initial.id === undefined && !e) { toast.warning("Set an end time"); return; }
     const r = initial.id !== undefined
       ? await act(() => api.updateEntry({ id: initial.id!, ...body, endedAt: running ? null : e }))
@@ -445,8 +494,16 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
           <TimeField.Group><TimeField.Input>{(seg) => <TimeField.Segment segment={seg} />}</TimeField.Input></TimeField.Group>
         </TimeField>
       </div>
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted">{running ? "Running — stop it to set an end time" : "Enter saves · Esc cancels"}</span>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Switch isSelected={flagged} onChange={setFlagged} size="sm">
+            <Switch.Content>
+              <Switch.Control><Switch.Thumb /></Switch.Control>
+              <Label className="inline-flex items-center gap-1 text-sm"><Flag size={12} />Negative time</Label>
+            </Switch.Content>
+          </Switch>
+          <span className="text-xs text-muted">{running ? "Running — stop it to set an end time" : "Enter saves · Esc cancels"}</span>
+        </div>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" onPress={onDone}>Cancel</Button>
           <Button size="sm" variant="primary" onPress={save}>Save</Button>

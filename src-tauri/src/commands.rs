@@ -81,14 +81,16 @@ pub async fn create_category(
     name: String,
     color_slot: i16,
     weekly_target_minutes: Option<i32>,
+    daily_limit_minutes: Option<i32>,
 ) -> Res<Value> {
     sqlx::query_scalar(
-        "insert into category (name, color_slot, weekly_target_minutes) values (trim($1), $2, $3)
-         returning to_json(category.*)",
+        "insert into category (name, color_slot, weekly_target_minutes, daily_limit_minutes)
+         values (trim($1), $2, $3, $4) returning to_json(category.*)",
     )
     .bind(name)
     .bind(color_slot)
     .bind(weekly_target_minutes)
+    .bind(daily_limit_minutes)
     .fetch_one(db.pool()?)
     .await
     .map_err(db_err)
@@ -101,16 +103,19 @@ pub async fn update_category(
     name: String,
     color_slot: i16,
     weekly_target_minutes: Option<i32>,
+    daily_limit_minutes: Option<i32>,
     archived: bool,
 ) -> Res<Value> {
     sqlx::query_scalar(
-        "update category set name = trim($2), color_slot = $3, weekly_target_minutes = $4, archived = $5
+        "update category set name = trim($2), color_slot = $3, weekly_target_minutes = $4,
+                daily_limit_minutes = $5, archived = $6
          where id = $1 returning to_json(category.*)",
     )
     .bind(id)
     .bind(name)
     .bind(color_slot)
     .bind(weekly_target_minutes)
+    .bind(daily_limit_minutes)
     .bind(archived)
     .fetch_one(db.pool()?)
     .await
@@ -145,6 +150,7 @@ pub async fn start_timer(
     description: String,
     category_id: Option<i64>,
     tags: Vec<String>,
+    flagged: bool,
 ) -> Res<Value> {
     let mut tx = db.pool()?.begin().await.map_err(db_err)?;
     sqlx::query("update entry set ended_at = now() where ended_at is null")
@@ -152,10 +158,12 @@ pub async fn start_timer(
         .await
         .map_err(db_err)?;
     let id: i64 = sqlx::query_scalar(
-        "insert into entry (description, category_id, started_at) values (trim($1), $2, now()) returning id",
+        "insert into entry (description, category_id, started_at, flagged)
+         values (trim($1), $2, now(), $3) returning id",
     )
     .bind(description)
     .bind(category_id)
+    .bind(flagged)
     .fetch_one(&mut *tx)
     .await
     .map_err(db_err)?;
@@ -205,16 +213,18 @@ pub async fn create_entry(
     tags: Vec<String>,
     started_at: DateTime<Utc>,
     ended_at: DateTime<Utc>,
+    flagged: bool,
 ) -> Res<Value> {
     let mut tx = db.pool()?.begin().await.map_err(db_err)?;
     let id: i64 = sqlx::query_scalar(
-        "insert into entry (description, category_id, started_at, ended_at)
-         values (trim($1), $2, $3, $4) returning id",
+        "insert into entry (description, category_id, started_at, ended_at, flagged)
+         values (trim($1), $2, $3, $4, $5) returning id",
     )
     .bind(description)
     .bind(category_id)
     .bind(started_at)
     .bind(ended_at)
+    .bind(flagged)
     .fetch_one(&mut *tx)
     .await
     .map_err(db_err)?;
@@ -234,10 +244,12 @@ pub async fn update_entry(
     tags: Vec<String>,
     started_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
+    flagged: bool,
 ) -> Res<Value> {
     let mut tx = db.pool()?.begin().await.map_err(db_err)?;
     sqlx::query(
-        "update entry set description = trim($2), category_id = $3, started_at = $4, ended_at = $5
+        "update entry set description = trim($2), category_id = $3, started_at = $4, ended_at = $5,
+                flagged = $6
          where id = $1",
     )
     .bind(id)
@@ -245,6 +257,7 @@ pub async fn update_entry(
     .bind(category_id)
     .bind(started_at)
     .bind(ended_at)
+    .bind(flagged)
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
@@ -272,7 +285,7 @@ pub async fn recent_activities(db: State<'_, Db>, limit: i64) -> Res<Value> {
              select * from (
                  select distinct on (v.description, v.category_id)
                         v.description, v.category_id, v.category_name, v.color_slot, v.tags,
-                        v.started_at as last_used
+                        v.flagged, v.started_at as last_used
                  from entry_view v
                  where v.description <> '' or v.category_id is not null
                  order by v.description, v.category_id, v.started_at desc
@@ -302,8 +315,26 @@ pub async fn report(db: State<'_, Db>, from: DateTime<Utc>, to: DateTime<Utc>, t
              'top_activities', analytics.top_activities($1, $2, z.tz, 15),
              'by_tag',         analytics.by_tag($1, $2, z.tz),
              'heatmap',        analytics.heatmap($1, $2, z.tz),
-             'focus',          analytics.focus($1, $2, z.tz))
+             'focus',          analytics.focus($1, $2, z.tz),
+             'negative',       analytics.negative($1, $2, z.tz))
          from z",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(tz)
+    .fetch_one(db.pool()?)
+    .await
+    .map_err(db_err)
+}
+
+/// Negative stretches overlapping [from, to), for drawing on the day timeline.
+#[tauri::command]
+pub async fn negative_spans(db: State<'_, Db>, from: DateTime<Utc>, to: DateTime<Utc>, tz: String) -> Res<Value> {
+    sqlx::query_scalar(
+        "select coalesce(json_agg(json_build_object(
+                    'entry_id', n.entry_id, 'reason', n.reason,
+                    'start', n.span_start, 'end', n.span_end) order by n.span_start), '[]')
+         from analytics.negative_spans($1, $2, analytics.resolve_tz($3)) n",
     )
     .bind(from)
     .bind(to)

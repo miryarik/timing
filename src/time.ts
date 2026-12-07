@@ -91,6 +91,7 @@ export function daysIn(from: Date, to: Date): string[] {
 //   "fix login bug @Deep work #focus"      start a timer
 //   "standup @Meetings 15m"                log 15 minutes ending now
 //   "lunch 12:30-13:15"                    log a past block today
+//   "doom scrolling @Social 40m !"         a standalone "!" flags it as negative time
 //
 // "@name" matches the longest existing category name (case-insensitive, spaces
 // allowed); an unknown single word after "@" proposes a new category.
@@ -100,6 +101,7 @@ export interface Parsed {
   category: Category | null;
   newCategory: string | null;
   tags: string[];
+  flagged: boolean;
   durationMin: number | null;
   range: { start: Date; end: Date } | null;
 }
@@ -137,7 +139,8 @@ export function parseQuick(input: string, categories: Category[], now = new Date
 
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   const tags = tokens.filter((t) => t.startsWith("#") && t.length > 1).map((t) => t.slice(1).toLowerCase());
-  let words = tokens.filter((t) => !(t.startsWith("#") && t.length > 1));
+  const flagged = tokens.includes("!");
+  let words = tokens.filter((t) => !(t.startsWith("#") && t.length > 1) && t !== "!");
 
   let durationMin: number | null = null;
   let range: Parsed["range"] = null;
@@ -163,5 +166,5 @@ export function parseQuick(input: string, categories: Category[], now = new Date
     }
   }
 
-  return { description: words.join(" "), category, newCategory, tags, durationMin, range };
+  return { description: words.join(" "), category, newCategory, tags, flagged, durationMin, range };
 }

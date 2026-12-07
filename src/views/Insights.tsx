@@ -5,6 +5,7 @@ import { api, type Goal, type Insights as InsightsData, type Report, type Trend 
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
 import { addDays, fmtDuration, fmtPct, startOfDay } from "../time";
+import NegativeSection, { negativePatterns } from "./NegativeSection";
 
 const WINDOW_DAYS = 28;
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -60,12 +61,12 @@ export default function Insights() {
       {(report.error || insights.error) && <p className="text-sm text-danger">{report.error ?? insights.error}</p>}
       {r && ins && (r.summary.total_seconds === 0 && ins.goals.length === 0
         ? <Card><Card.Content><EmptyNote>Track a few days of time and insights will appear here.</EmptyNote></Card.Content></Card>
-        : <Body r={r} ins={ins} />)}
+        : <Body r={r} ins={ins} from={from} to={to} />)}
     </>
   );
 }
 
-function Body({ r, ins }: { r: Report; ins: InsightsData }) {
+function Body({ r, ins, from, to }: { r: Report; ins: InsightsData; from: Date; to: Date }) {
   const obs = observations(r, ins);
   const f = r.focus;
   return (
@@ -82,6 +83,8 @@ function Body({ r, ins }: { r: Report; ins: InsightsData }) {
           </ul>
         </Panel>
       )}
+
+      <NegativeSection n={r.negative} from={from} to={to} windowDays={WINDOW_DAYS} />
 
       <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set targets in Categories">
         {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give a category a weekly target to see pace and streaks.</EmptyNote> :
@@ -222,6 +225,17 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
   }
   if (f.coverage != null && f.coverage < 0.7 && f.avg_day_span_seconds) {
     out.push(<>Only {fmtPct(f.coverage)} of your average day (first to last entry) is tracked. The <strong>Fill</strong> buttons on the Track tab help close the gaps.</>);
+  }
+  // negative time: the headline and its strongest pattern
+  const n = r.negative;
+  if (n.total_seconds > 0) {
+    const ch = n.change_pct;
+    out.push(<>
+      Negative time came to <strong>{fmtDuration(n.total_seconds)}</strong> ({fmtPct(n.total_seconds / Math.max(1, n.tracked_seconds))} of tracked time)
+      {ch != null && Math.abs(ch) >= 10 ? <>, {ch > 0 ? "up" : "down"} {Math.abs(ch)}% on the {WINDOW_DAYS} days before</> : null}.
+    </>);
+    const top = negativePatterns(n)[0];
+    if (top) out.push(top);
   }
   return out;
 }

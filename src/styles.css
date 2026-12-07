@@ -22,6 +22,18 @@
   --axis: #48484e;
 }
 
+/* second sequential ramp (negative time): the next categorical hue, orange,
+   one hue light->dark, mixed toward the empty-cell color so it follows the theme */
+:root, .dark, [data-theme="dark"] {
+  --n0: var(--q0);
+  --n1: color-mix(in oklab, var(--s2) 22%, var(--q0));
+  --n2: color-mix(in oklab, var(--s2) 38%, var(--q0));
+  --n3: color-mix(in oklab, var(--s2) 54%, var(--q0));
+  --n4: color-mix(in oklab, var(--s2) 70%, var(--q0));
+  --n5: color-mix(in oklab, var(--s2) 85%, var(--q0));
+  --n6: color-mix(in oklab, var(--s2) 100%, #000 18%);
+}
+
 html, body, #root { height: 100%; }
 body { @apply bg-background text-foreground antialiased; }
 .tnum { font-variant-numeric: tabular-nums; }

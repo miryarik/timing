@@ -16,11 +16,13 @@ impl Db {
     }
 }
 
-/// `DATABASE_URL` if set, otherwise database `timing` on the local server over
-/// the default Unix socket as the current OS user (standard PG* env vars apply).
+/// `DATABASE_URL` if set, otherwise the local server over the default Unix
+/// socket as the current OS user, database `PGDATABASE` or `timing`
+/// (standard PG* env vars apply), e.g. `PGDATABASE=timing_dev npm run tauri dev`.
 async fn connect() -> Result<PgPool, String> {
     let opts = match std::env::var("DATABASE_URL") {
         Ok(url) => PgConnectOptions::from_str(&url).map_err(|e| e.to_string())?,
+        Err(_) if std::env::var("PGDATABASE").is_ok() => PgConnectOptions::new(),
         Err(_) => PgConnectOptions::new().database("timing"),
     };
     let pool = PgPoolOptions::new()
@@ -58,6 +60,7 @@ pub fn run() {
             commands::delete_entry,
             commands::recent_activities,
             commands::report,
+            commands::negative_spans,
             commands::insights,
         ])
         .run(tauri::generate_context!())

@@ -90,7 +90,7 @@ export function Legend({ series }: { series: Series[] }) {
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Weekday x hour grid, sequential blue, value = average minutes in that hour on that weekday. */
-export function Heatmap({ cells, weekdays }: { cells: { dow: number; hour: number; seconds: number }[]; weekdays: Record<string, number> }) {
+export function Heatmap({ cells, weekdays, ramp = "q" }: { cells: { dow: number; hour: number; seconds: number }[]; weekdays: Record<string, number>; ramp?: "q" | "n" }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<Tip | null>(null);
   const L = 34, T = 4, B = 18;
@@ -112,7 +112,7 @@ export function Heatmap({ cells, weekdays }: { cells: { dow: number; hour: numbe
             const m = avg.get(`${di + 1}-${h}`) ?? 0;
             return (
               <rect key={`${di}-${h}`} x={L + cw * h + 1} y={T + ch * di + 1} width={Math.max(0, cw - 2)} height={ch - 2} rx={3}
-                fill={`var(--q${bucket(m)})`}
+                fill={`var(--${ramp}${bucket(m)})`}
                 onMouseMove={(ev) => {
                   const r = ref.current!.getBoundingClientRect();
                   setTip({ x: ev.clientX - r.left, y: T + ch * di, content: (
@@ -126,7 +126,7 @@ export function Heatmap({ cells, weekdays }: { cells: { dow: number; hour: numbe
       )}
       <div className="mt-2 flex items-center gap-1.5 text-xs text-muted">
         <span className="mr-1">Less</span>
-        {Array.from({ length: steps + 1 }, (_, i) => <span key={i} className="inline-block size-3 rounded-[3px]" style={{ background: `var(--q${i})` }} />)}
+        {Array.from({ length: steps + 1 }, (_, i) => <span key={i} className="inline-block size-3 rounded-[3px]" style={{ background: `var(--${ramp}${i})` }} />)}
         <span className="ml-1">More · darkest = {Math.round(maxAvg)} min in the hour</span>
       </div>
       <VizTooltip tip={tip} />

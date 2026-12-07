@@ -22,7 +22,7 @@ npm run tauri dev
 
 Migrations in `src-tauri/migrations/` run automatically at startup.
 
-**Sample data:** after the app has started once (so the schema exists), run `npm run seed`. This **wipes** all entries and categories and loads 60 days of example data.
+**Sample data:** to see the app with data, seed a scratch copy, never your real database: `createdb timing_demo && PGDATABASE=timing_demo npm run tauri dev` (starting it once creates the schema), then `PGDATABASE=timing_demo npm run seed`.
 
 ## Using it
 
@@ -34,16 +34,33 @@ Type in the quick-entry bar on **Track** (press `/` to focus it):
 | `standup @Meetings 15m` | logs 15 minutes ending now (before the running timer, if any) |
 | `lunch 12:30-13:15` | logs that block today (last night if it hasn't started yet) |
 | `read @reading` | an unknown `@word` creates the category |
+| `youtube @Social media 40m !` | a standalone `!` flags the entry as **negative time** |
 
 `Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode.
 
 - **Breakdown**: totals, change vs. the previous period, time per category, day-by-day stacked bars (with a table view), top activities, tags.
 - **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.
-- **Categories**: name, color, weekly target, archive.
+- **Categories**: name, color, weekly target, archive, and when the category counts as negative.
+
+### Negative time
+
+Some time you want less of. It counts as negative in three ways:
+
+1. **Over a daily limit.** Give a category a limit in Categories, for example Sleep at 8h/day. Time past the limit on a day is negative. A night's sleep counts toward the day it ends, so sleeping 02:00–12:00 is 2h over.
+2. **Always negative.** Every minute in the category counts, for example Social media.
+3. **Flagged.** End a quick entry with `!`, or use the *Negative time* switch in the entry editor. Flagged entries don't use up a category's limit.
+
+Track hatches negative stretches on the day strip and labels them on each entry. Breakdown shows the total. Insights → *Negative time* shows clean days and the clean streak, per-category reasons, day-by-day and hour-of-week charts, and patterns. A pattern is listed only when the data supports it:
+- the limit is overrun more when the activity starts later (correlation)
+- the activity that usually comes right before negative stretches
+- goal time lost on negative days
+- the worst weekday
+- the hours when it concentrates
+- the trend
 
 ## How the numbers are computed
 
-All in `src-tauri/migrations/0001_init.sql`, schema `analytics`:
+All in `src-tauri/migrations/` (`0001_init.sql`, `0002_negative_time.sql`), schema `analytics`:
 
 - Entries are clipped to the requested range and split at **local** midnight/hour boundaries in your time zone (DST-safe). A running timer counts up to now.
 - The database rejects overlapping entries (`EXCLUDE USING gist`) and allows only one running timer, so time is never double-counted.
@@ -57,5 +74,14 @@ npm run typecheck     # TypeScript
 npm run test:sql      # builds a throwaway DB from the migrations and asserts the analytics
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
+
+To try changes without touching your real data, run against a copy of the database:
+
+```sh
+createdb -T timing timing_dev   # once (close the app first)
+npm run tauri:dev-db            # = PGDATABASE=timing_dev npm run tauri dev
+```
+
+`npm run seed` **wipes** the database named by `$PGDATABASE` (required, no default) and fills it with 90 days of sample data. Only point it at a scratch database.
 
 Chart colors use a fixed 8-slot palette validated for color-vision deficiency, with separate light and dark steps. New categories take the lowest free slot. With more than 8 categories, charts fold the rest into "Other".

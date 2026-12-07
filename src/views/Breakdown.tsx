@@ -94,10 +94,14 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi label="Tracked" value={fmtDuration(s.total_seconds)} sub={<><Delta pct={s.change_pct} /> vs {fmtDuration(s.prev_total_seconds)} before</>} />
         <Kpi label="Per day" value={fmtDuration(s.avg_per_day)} sub={`${fmtDuration(s.avg_per_active_day)} on days you tracked`} />
         <Kpi label="Active days" value={<>{s.active_days}<span className="text-lg text-muted"> / {s.days_in_range}</span></>} sub={`${s.prev_active_days} in the period before`} />
+        <Kpi label="Negative time" value={<span className={data.negative.total_seconds > 0 ? "text-danger" : ""}>{fmtDuration(data.negative.total_seconds)}</span>}
+          sub={data.negative.total_seconds > 0
+            ? <>{fmtPct(data.negative.total_seconds / Math.max(1, s.total_seconds))} of tracked · <Delta pct={data.negative.change_pct} /></>
+            : "none in this range"} />
         <Kpi label="Sessions" value={data.focus.sessions} sub={data.focus.median_session_seconds != null ? `median ${fmtDuration(data.focus.median_session_seconds)}` : ""} />
       </div>
 

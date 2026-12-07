@@ -8,8 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
+    "tauri:dev-db": "PGDATABASE=timing_dev tauri dev",
     "test:sql": "bash scripts/test-sql.sh",
-    "seed": "python3 scripts/seed.py | psql -q -d ${PGDATABASE:-timing}"
+    "seed": "python3 scripts/seed.py | psql -q -v ON_ERROR_STOP=1 -d ${PGDATABASE:?set PGDATABASE to a scratch database, seed wipes it} > /dev/null"
   },
   "dependencies": {
     "@heroui/react": "^3.2.8",

@@ -109,6 +109,52 @@ begin
   assert json_array_length(j->'series') = 28, 'trend length: ' || json_array_length(j->'series');
   assert (j->'series'->27->>'day')::date = (now() at time zone tz)::date - 1, 'trend ends yesterday';
 end $$;
+-- 11. negative time: limits, flags, "always negative", day attribution, streaks
+delete from entry;
+insert into category (name, color_slot, daily_limit_minutes) values ('Sleep', 3, 480), ('Scroll', 4, 30), ('Junk', 5, 0);
+do $$
+declare
+  tz constant text := 'Europe/Berlin';
+  sleep_id bigint := (select id from category where name = 'Sleep');
+  scroll_id bigint := (select id from category where name = 'Scroll');
+  junk_id bigint := (select id from category where name = 'Junk');
+  j json; n int; t text;
+begin
+  -- 9.5h sleep across midnight: the excess is the last 1.5h, on the wake day
+  insert into entry (category_id, started_at, ended_at)
+  values (sleep_id, '2026-05-04 23:00 Europe/Berlin', '2026-05-05 08:30 Europe/Berlin');
+  select string_agg(reason || ' ' || to_char(span_start at time zone tz, 'HH24:MI') || '-' || to_char(span_end at time zone tz, 'HH24:MI'), ',')
+    into t from analytics.negative_spans('2026-05-04 00:00 Europe/Berlin', '2026-05-06 00:00 Europe/Berlin', tz);
+  assert t = 'over_limit 07:00-08:30', 'sleep excess: ' || t;
+  select string_agg(day::text, ',') into t from analytics.negative_slices('2026-05-04 00:00 Europe/Berlin', '2026-05-06 00:00 Europe/Berlin', tz);
+  assert t = '2026-05-05', 'excess day: ' || t;
+
+  -- two 20m scroll sessions vs a 30m limit: the second one goes over by its last 10m
+  insert into entry (category_id, started_at, ended_at) values
+    (scroll_id, '2026-05-05 10:00 Europe/Berlin', '2026-05-05 10:20 Europe/Berlin'),
+    (scroll_id, '2026-05-05 15:00 Europe/Berlin', '2026-05-05 15:20 Europe/Berlin');
+  -- a flagged scroll session is negative in full and doesn't use up the limit
+  insert into entry (category_id, started_at, ended_at, flagged) values
+    (scroll_id, '2026-05-05 12:00 Europe/Berlin', '2026-05-05 12:45 Europe/Berlin', true);
+  -- a limit of 0 makes all of it negative
+  insert into entry (category_id, started_at, ended_at) values
+    (junk_id, '2026-05-05 18:00 Europe/Berlin', '2026-05-05 18:05 Europe/Berlin');
+  select string_agg(reason || ' ' || to_char(span_start at time zone tz, 'HH24:MI') || '-' || to_char(span_end at time zone tz, 'HH24:MI'), ',' order by span_start)
+    into t from analytics.negative_spans('2026-05-05 00:00 Europe/Berlin', '2026-05-06 00:00 Europe/Berlin', tz);
+  assert t = 'over_limit 07:00-08:30,flagged 12:00-12:45,over_limit 15:10-15:20,always 18:00-18:05', 'spans: ' || t;
+
+  j := analytics.negative('2026-05-05 00:00 Europe/Berlin', '2026-05-06 00:00 Europe/Berlin', tz);
+  assert (j->>'total_seconds')::numeric = (90 + 45 + 10 + 5) * 60, 'neg total: ' || (j->>'total_seconds');
+  assert (j->'by_reason'->>'flagged')::numeric = 45 * 60, 'by reason: ' || (j->>'by_reason');
+
+  -- clean streak: nothing negative since 2026-05-05, nothing tracked before 2026-05-04
+  delete from entry;
+  insert into entry (category_id, started_at, ended_at) values
+    (junk_id, now() - interval '3 days', now() - interval '3 days' + interval '5 minutes'),
+    (sleep_id, now() - interval '10 days', now() - interval '10 days' + interval '1 hour');
+  n := analytics.clean_streak(tz);
+  assert n between 1 and 3, 'streak: ' || n;
+end $$;
 SQL
 
 dropdb "$DB"
