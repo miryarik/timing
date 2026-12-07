@@ -4,7 +4,7 @@ import { CircleAlert, CircleCheck, CircleX, Clock, Flame, MoveRight, Sparkles, T
 import { api, type Goal, type Insights as InsightsData, type Report, type Trend } from "../api";
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
-import { addDays, fmtDuration, fmtPct, startOfDay } from "../time";
+import { addDays, fmtDuration, fmtHour, fmtPct, startOfDay } from "../time";
 import NegativeSection, { negativePatterns } from "./NegativeSection";
 
 const WINDOW_DAYS = 28;
@@ -214,7 +214,7 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
     r.heatmap.cells.forEach((c) => (byDow[c.dow] += c.seconds / Math.max(1, r.heatmap.weekdays[c.dow] ?? 1)));
     const bestDow = byDow.indexOf(Math.max(...byDow.slice(1)));
     const share = (byHour[best] + byHour[best + 1]) / total;
-    out.push(<>Your busiest stretch is {String(best).padStart(2, "0")}:00–{String(best + 2).padStart(2, "0")}:00 ({fmtPct(share)} of tracked time); {DOW[bestDow - 1]} is your fullest day.</>);
+    out.push(<>Your busiest stretch is {fmtHour(best)}–{fmtHour(best + 2)} ({fmtPct(share)} of tracked time); {DOW[bestDow - 1]} is your fullest day.</>);
   }
 
   const f = r.focus;

@@ -33,10 +33,13 @@ Type in the quick-entry bar on **Track** (press `/` to focus it):
 | `fix login bug @Deep work #focus` | starts a timer (stops the running one) |
 | `standup @Meetings 15m` | logs 15 minutes ending now (before the running timer, if any) |
 | `lunch 12:30-13:15` | logs that block today (last night if it hasn't started yet) |
+| `sleep 2am-12pm`, `gym 6-7:30pm` | 12-hour times work too; a missing am/pm is inferred from the other end |
 | `read @reading` | an unknown `@word` creates the category |
 | `youtube @Social media 40m !` | a standalone `!` flags the entry as **negative time** |
 
-`Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode.
+If a block would overlap an existing entry, the preview says which one and offers to log only the free part or to shorten the other entry. `Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode, and the **12h/24h** button switches every time in the app between AM/PM and 24-hour (it defaults to your system's setting). In 12-hour mode a bare `2-4` means the most recent 2–4, AM or PM.
+
+Targets and limits in Categories take durations as you'd say them: `8h`, `1h 30m`, `90m`, `1:30`, or a bare number of hours. What you type is saved as is.
 
 - **Breakdown**: totals, change vs. the previous period, time per category, day-by-day stacked bars (with a table view), top activities, tags.
 - **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.

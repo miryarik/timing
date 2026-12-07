@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Slot } from "../api";
 import { Dot, slotColor } from "../shared";
-import { fmtDuration, fmtHours } from "../time";
+import { fmtDuration, fmtHour, fmtHourShort, fmtHours } from "../time";
 import { VizTooltip, hourTicks, topRoundedRect, useWidth, type Tip } from "./common";
 
 export interface Series { key: string; name: string; slot: Slot | null }
@@ -107,7 +107,7 @@ export function Heatmap({ cells, weekdays, ramp = "q" }: { cells: { dow: number;
       {width > 0 && (
         <svg width={width} height={H} role="img" aria-label="Average minutes tracked by weekday and hour">
           {DOW.map((d, i) => <text key={d} x={0} y={T + ch * i + ch / 2 + 4}>{d}</text>)}
-          {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => <text key={h} x={L + cw * h} y={H - 4}>{String(h).padStart(2, "0")}</text>)}
+          {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => <text key={h} x={L + cw * h} y={H - 4}>{fmtHourShort(h)}</text>)}
           {DOW.map((_, di) => Array.from({ length: 24 }, (_, h) => {
             const m = avg.get(`${di + 1}-${h}`) ?? 0;
             return (
@@ -116,7 +116,7 @@ export function Heatmap({ cells, weekdays, ramp = "q" }: { cells: { dow: number;
                 onMouseMove={(ev) => {
                   const r = ref.current!.getBoundingClientRect();
                   setTip({ x: ev.clientX - r.left, y: T + ch * di, content: (
-                    <><div className="t-head">{DOW[di]} {String(h).padStart(2, "0")}:00–{String(h + 1).padStart(2, "0")}:00</div>
+                    <><div className="t-head">{DOW[di]} {fmtHour(h)}–{fmtHour(h + 1)}</div>
                       <div>{m < 0.5 ? "Nothing on average" : `${Math.round(m)} min on average`}</div></>
                   ) });
                 }} />

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Card, Chip } from "@heroui/react";
+import { Card, Chip, InputGroup, TextField } from "@heroui/react";
 import type { Category, Entry, Slot } from "./api";
+import { fmtDuration, parseDurationText } from "./time";
 
 export const slotColor = (slot: Slot | null | undefined) => `var(--s${slot ?? 0})`;
 
@@ -71,6 +72,8 @@ export interface AppState {
   /** run a write; on failure show a toast and return undefined; always refresh shared state */
   act: <T>(fn: () => Promise<T>) => Promise<T | undefined>;
   refresh: () => Promise<void>;
+  /** 12-hour (AM/PM) clock instead of 24-hour */
+  hour12: boolean;
 }
 
 export const AppCtx = createContext<AppState>(null as never);
@@ -90,4 +93,40 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | u
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { data, error };
+}
+
+/** Free-text duration field that always shows units ("8h", "1h 30m").
+ *  Accepts "8", "1.5", "90m", "1h30", "1:30"; saves exactly what was typed (no
+ *  snapping) on blur or Enter. Escape or unreadable input restores the saved value. */
+export function DurationInput({ minutes, onCommit, unit, label, placeholder = "none", allowEmpty = true, className }: {
+  minutes: number | null; onCommit: (minutes: number | null) => void; unit: string; label: string;
+  placeholder?: string; allowEmpty?: boolean; className?: string;
+}) {
+  const show = (m: number | null) => (m ? fmtDuration(m * 60) : "");
+  const [text, setText] = useState(show(minutes));
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setText(show(minutes)); setBad(false); }, [minutes]);
+
+  const commit = () => {
+    const v = parseDurationText(text);
+    if (v === undefined) { setBad(true); return; }
+    const next = v || null;
+    if (next === null && !allowEmpty) { setBad(true); return; }
+    setBad(false);
+    setText(show(next));
+    if (next !== minutes) onCommit(next);
+  };
+
+  return (
+    <TextField aria-label={label} value={text} onChange={(t) => { setText(t); setBad(false); }} isInvalid={bad} fullWidth className={className}>
+      <InputGroup fullWidth>
+        <InputGroup.Input className="w-0 min-w-0 flex-1" placeholder={placeholder} onBlur={commit} title="e.g. 8h, 1h 30m, 90m, 1.5"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") { setText(show(minutes)); setBad(false); }
+          }} />
+        <InputGroup.Suffix className="pr-3 text-xs whitespace-nowrap text-muted">{unit}</InputGroup.Suffix>
+      </InputGroup>
+    </TextField>
+  );
 }

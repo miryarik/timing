@@ -3,7 +3,7 @@ import { Flag } from "lucide-react";
 import type { Negative } from "../api";
 import { Heatmap, Legend, StackedDays, type Series } from "../charts/charts";
 import { Dot, EmptyNote, Panel } from "../shared";
-import { daysIn, fmtDuration, fmtPct } from "../time";
+import { daysIn, fmtDuration, fmtHour, fmtPct, fmtTime } from "../time";
 import { Delta } from "./Breakdown";
 
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -17,10 +17,10 @@ const MIN_TRIGGER_SHARE = 0.25;
 const MIN_DAYS_EACH = 3;    // negative and clean days needed for the goal comparison
 const MIN_GOAL_DIFF = 15 * 60;
 
-/** Seconds after noon (how the SQL measures start time) -> "HH:MM". */
+/** Seconds after noon (how the SQL measures start time) -> clock time in the user's format. */
 function clockFromNoonOffset(offset: number) {
-  const s = Math.round(offset + 43200) % 86400;
-  return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`;
+  const s = Math.round((offset + 43200) / 60) * 60 % 86400;
+  return fmtTime(new Date(2000, 0, 1, Math.floor(s / 3600), Math.floor((s % 3600) / 60)));
 }
 
 export function negativePatterns(n: Negative): ReactNode[] {
@@ -72,7 +72,7 @@ export function negativePatterns(n: Negative): ReactNode[] {
     let best = 0;
     for (let h = 1; h < 23; h++) if (byHour[h] + byHour[h + 1] > byHour[best] + byHour[best + 1]) best = h;
     const share = (byHour[best] + byHour[best + 1]) / total;
-    if (share >= 0.3) out.push(<>{fmtPct(share)} of it falls between {String(best).padStart(2, "0")}:00 and {String(best + 2).padStart(2, "0")}:00.</>);
+    if (share >= 0.3) out.push(<>{fmtPct(share)} of it falls between {fmtHour(best)} and {fmtHour(best + 2)}.</>);
   }
 
   const tr = n.trend;

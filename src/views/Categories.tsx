@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, Input, InputGroup, ListBox, NumberField, Select, TextField, toast } from "@heroui/react";
+import { Alert, Button, Card, Input, InputGroup, ListBox, Select, TextField, toast } from "@heroui/react";
 import { Archive, ArchiveRestore, Check, Flag, Plus, Trash2 } from "lucide-react";
 import { api, type Category, type Slot } from "../api";
-import { EmptyNote, PageHeader, Panel, slotColor, useApp } from "../shared";
+import { DurationInput, EmptyNote, PageHeader, Panel, slotColor, useApp } from "../shared";
 import { nextSlot } from "./Track";
 
 const SLOTS: Slot[] = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -52,8 +52,8 @@ export default function Categories() {
       <Panel title="Active" aside="A weekly target tracks pace and streaks. A daily limit marks time past it as negative (e.g. Sleep 8h).">
         {active.length === 0 ? <EmptyNote>No categories yet. Add one above, or type @name when logging.</EmptyNote> : (
           <div className="flex flex-col divide-y divide-separator">
-            <div className="grid grid-cols-[1fr_232px_150px_290px_80px] gap-4 pb-2 text-xs font-medium text-muted">
-              <span>Name</span><span>Color</span><span>Weekly target (h)</span><span className="inline-flex items-center gap-1"><Flag size={11} />Negative when</span><span />
+            <div className="grid grid-cols-[1fr_232px_150px_330px_80px] gap-4 pb-2 text-xs font-medium text-muted">
+              <span>Name</span><span>Color</span><span>Weekly target</span><span className="inline-flex items-center gap-1"><Flag size={11} />Negative when</span><span />
             </div>
             {active.map((c) => <Row key={c.id} c={c} />)}
           </div>
@@ -72,14 +72,11 @@ export default function Categories() {
 function Row({ c }: { c: Category }) {
   const { act } = useApp();
   const [name, setName] = useState(c.name);
-  const [target, setTarget] = useState<number>(c.weekly_target_minutes ? c.weekly_target_minutes / 60 : NaN);
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => { setName(c.name); }, [c.name]);
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 3000); return () => clearTimeout(t); }, [confirming]);
 
-  const [limitH, setLimitH] = useState<number>(c.daily_limit_minutes ? c.daily_limit_minutes / 60 : NaN);
-  useEffect(() => { setLimitH(c.daily_limit_minutes ? c.daily_limit_minutes / 60 : NaN); }, [c.daily_limit_minutes]);
   const mode: LimitMode = c.daily_limit_minutes == null ? "never" : c.daily_limit_minutes === 0 ? "always" : "limit";
 
   const save = (patch: Partial<{ name: string; colorSlot: number; weeklyTargetMinutes: number | null; dailyLimitMinutes: number | null; archived: boolean }>) =>
@@ -90,21 +87,11 @@ function Row({ c }: { c: Category }) {
 
   const setMode = (m: LimitMode) => {
     if (m === mode) return;
-    save({ dailyLimitMinutes: m === "never" ? null : m === "always" ? 0 : Math.round((Number.isNaN(limitH) ? 8 : limitH) * 60) });
-  };
-  const saveLimit = () => {
-    if (mode !== "limit" || Number.isNaN(limitH) || limitH <= 0) return;
-    const minutes = Math.round(limitH * 60);
-    if (minutes !== c.daily_limit_minutes) save({ dailyLimitMinutes: minutes });
-  };
-
-  const saveTarget = () => {
-    const minutes = Number.isNaN(target) || target <= 0 ? null : Math.round(target * 60);
-    if (minutes !== c.weekly_target_minutes) save({ weeklyTargetMinutes: minutes });
+    save({ dailyLimitMinutes: m === "never" ? null : m === "always" ? 0 : 8 * 60 });
   };
 
   return (
-    <div className={`grid grid-cols-[1fr_232px_150px_290px_80px] items-center gap-4 py-3 ${c.archived ? "opacity-70" : ""}`}>
+    <div className={`grid grid-cols-[1fr_232px_150px_330px_80px] items-center gap-4 py-3 ${c.archived ? "opacity-70" : ""}`}>
       <TextField aria-label="Name" value={name} onChange={setName}>
         <Input onBlur={() => name.trim() && name.trim() !== c.name && save({ name: name.trim() })}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
@@ -123,14 +110,8 @@ function Row({ c }: { c: Category }) {
         })}
       </div>
 
-      <NumberField aria-label="Weekly target in hours" value={target} onChange={(v) => setTarget(v ?? NaN)} onBlur={saveTarget}
-        minValue={0} step={0.5} formatOptions={{ maximumFractionDigits: 1 }}>
-        <NumberField.Group>
-          <NumberField.DecrementButton />
-          <NumberField.Input placeholder="none" />
-          <NumberField.IncrementButton />
-        </NumberField.Group>
-      </NumberField>
+      <DurationInput label={`Weekly target for ${c.name}`} unit="/ week" minutes={c.weekly_target_minutes}
+        onCommit={(m) => save({ weeklyTargetMinutes: m })} />
 
       <div className="flex items-center gap-2">
         <Select aria-label="When is this negative time?" value={mode} onChange={(k) => k && setMode(k as LimitMode)} className="w-44">
@@ -144,13 +125,8 @@ function Row({ c }: { c: Category }) {
           </Select.Popover>
         </Select>
         {mode === "limit" && (
-          <NumberField aria-label="Daily limit in hours" value={limitH} onChange={(v) => setLimitH(v ?? NaN)} onBlur={saveLimit}
-            minValue={0.25} step={0.5} formatOptions={{ maximumFractionDigits: 2 }} className="w-28">
-            <NumberField.Group>
-              <NumberField.Input />
-              <span className="pr-2 text-xs text-muted">h/day</span>
-            </NumberField.Group>
-          </NumberField>
+          <DurationInput label={`Daily limit for ${c.name}`} unit="/ day" minutes={c.daily_limit_minutes} allowEmpty={false}
+            onCommit={(m) => m && save({ dailyLimitMinutes: m })} className="w-36" />
         )}
       </div>
 

@@ -3,7 +3,7 @@ import { Alert, Button, Tabs, Toast, Tooltip, toast, useTheme } from "@heroui/re
 import { Moon, Square, Sun, Timer } from "lucide-react";
 import { api, errorText, type Category, type Entry } from "./api";
 import { AppCtx, Dot, useNow, type AppState } from "./shared";
-import { fmtClock } from "./time";
+import { fmtClock, getHour12, setHour12 } from "./time";
 import Track from "./views/Track";
 import Breakdown from "./views/Breakdown";
 import Insights from "./views/Insights";
@@ -23,6 +23,8 @@ export default function App() {
   const [current, setCurrent] = useState<Entry | null>(null);
   const [version, setVersion] = useState(0);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [hour12, setHour12State] = useState(getHour12);
+  const toggleClock = () => { setHour12(!hour12); setHour12State(!hour12); };
 
   const refresh = useCallback(async () => {
     try {
@@ -66,7 +68,7 @@ export default function App() {
   const View = VIEWS.find((v) => v.key === view)!.el;
 
   return (
-    <AppCtx.Provider value={{ categories, current, version, act, refresh }}>
+    <AppCtx.Provider value={{ categories, current, version, act, refresh, hour12 }}>
       <Toast.Provider placement="bottom end" />
       <div className="flex h-full flex-col">
         <header className="sticky top-0 z-30 border-b border-separator bg-background/80 backdrop-blur-md">
@@ -90,6 +92,7 @@ export default function App() {
             </Tabs>
             <div className="flex items-center justify-end gap-2">
               {current && <TimerPill entry={current} onStop={() => act(api.stopTimer)} onOpen={() => setView("track")} />}
+              <ClockToggle hour12={hour12} onToggle={toggleClock} />
               <ThemeToggle />
             </div>
           </div>
@@ -132,6 +135,19 @@ function TimerPill({ entry, onStop, onOpen }: { entry: Entry; onStop: () => void
         <Tooltip.Content>Stop</Tooltip.Content>
       </Tooltip>
     </div>
+  );
+}
+
+function ClockToggle({ hour12, onToggle }: { hour12: boolean; onToggle: () => void }) {
+  return (
+    <Tooltip delay={400}>
+      <Tooltip.Trigger>
+        <Button size="sm" variant="ghost" aria-label={hour12 ? "Switch to 24-hour clock" : "Switch to 12-hour clock"} onPress={onToggle} className="tnum px-2 text-xs font-semibold">
+          {hour12 ? "12h" : "24h"}
+        </Button>
+      </Tooltip.Trigger>
+      <Tooltip.Content>{hour12 ? "Showing 12-hour times (AM/PM). Switch to 24-hour" : "Showing 24-hour times. Switch to 12-hour (AM/PM)"}</Tooltip.Content>
+    </Tooltip>
   );
 }
 

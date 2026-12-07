@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Card, Chip, InputGroup, Kbd, Label, ListBox, Select, Switch, TextField, TimeField, Tooltip, toast, Input } from "@heroui/react";
 import { Time } from "@internationalized/date";
-import { ChevronLeft, ChevronRight, Flag, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flag, Pencil, Play, Plus, Square, Trash2, TriangleAlert } from "lucide-react";
+import { planOverlap, type OverlapPlan } from "../overlap";
 import { api, type Category, type Entry, type NegReason, type NegSpan, type Recent, type Slot } from "../api";
 import { CategoryChip, Dot, EmptyNote, TagList, slotColor, useApp, useLoad, useNow } from "../shared";
 import {
-  addDays, fmtClock, fmtDay, fmtDuration, fmtTime, parseQuick, startOfDay, type Parsed,
+  addDays, fmtClock, fmtDay, fmtDuration, fmtHour, fmtTime, getHour12, parseQuick, startOfDay, type Parsed,
 } from "../time";
 import { VizTooltip, useWidth, type Tip } from "../charts/common";
 
@@ -77,11 +78,11 @@ export default function Track() {
 // --- quick entry ----------------------------------------------------------------
 
 function QuickEntry() {
-  const { categories, current, act } = useApp();
+  const { categories, current, act, hour12, version } = useApp();
   const [text, setText] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const parsed = useMemo(() => parseQuick(text, categories), [text, categories]);
+  const parsed = useMemo(() => parseQuick(text, categories), [text, categories, hour12]);
 
   // "/" anywhere focuses the input
   useEffect(() => {
@@ -104,22 +105,48 @@ function QuickEntry() {
 
   const isLog = !!(parsed.range || parsed.durationMin);
 
-  const submit = async () => {
+  // the block a log would occupy; a block "ending now" goes just before a running timer
+  const target = useMemo(() => {
+    if (parsed.range) return parsed.range;
+    if (!parsed.durationMin) return null;
+    const end = current ? new Date(Math.min(Date.now(), new Date(current.started_at).getTime())) : new Date();
+    return { start: new Date(end.getTime() - parsed.durationMin * 60000), end };
+  }, [parsed, current]);
+
+  // entries the block would overlap, checked while typing
+  const [nearby, setNearby] = useState<Entry[]>([]);
+  const tKey = target ? `${Math.floor(target.start.getTime() / 60000)}-${Math.floor(target.end.getTime() / 60000)}` : "";
+  useEffect(() => {
+    if (!target) { setNearby([]); return; }
+    let live = true;
+    const t = setTimeout(() => api.listEntries(target.start, target.end).then((e) => live && setNearby(e), () => {}), 120);
+    return () => { live = false; clearTimeout(t); };
+  }, [tKey, version]);
+  const plan = useMemo(() => target ? planOverlap({ start: target.start.getTime(), end: target.end.getTime() }, nearby) : null, [target, nearby]);
+  const hasConflict = !!plan && plan.conflicts.length > 0;
+
+  const submit = async (how?: "fit" | "trim") => {
     if (!text.trim()) return;
     const p = parsed;
+    if (hasConflict && !how) {
+      toast.warning(`That overlaps ${plan!.conflicts.map(entryName).join(", ")}. Choose how to fit it, below.`);
+      return;
+    }
+    const block = how === "fit" ? plan!.fit! : target;
     const r = await act(async () => {
+      if (how === "trim") {
+        for (const t of plan!.trims!) {
+          const e = t.entry;
+          await api.updateEntry({ id: e.id, description: e.description, categoryId: e.category_id, tags: e.tags, flagged: e.flagged, startedAt: t.start, endedAt: t.end });
+        }
+      }
       let categoryId = p.category?.id ?? null;
       if (p.newCategory) {
         const c = await api.createCategory({ name: p.newCategory, colorSlot: nextSlot(categories), weeklyTargetMinutes: null, dailyLimitMinutes: null });
         categoryId = c.id;
       }
       const base = { description: p.description, categoryId, tags: p.tags, flagged: p.flagged };
-      if (p.range) return api.createEntry({ ...base, startedAt: p.range.start, endedAt: p.range.end });
-      if (p.durationMin) {
-        // a block "ending now" goes just before a running timer rather than over it
-        const end = current ? new Date(Math.min(Date.now(), new Date(current.started_at).getTime())) : new Date();
-        return api.createEntry({ ...base, startedAt: new Date(end.getTime() - p.durationMin * 60000), endedAt: end });
-      }
+      if (block) return api.createEntry({ ...base, startedAt: block.start, endedAt: block.end });
       return api.startTimer(base);
     });
     if (r) {
@@ -147,7 +174,7 @@ function QuickEntry() {
               <InputGroup.Prefix className="pl-2 text-muted">{isLog ? <Plus size={18} /> : <Play size={18} />}</InputGroup.Prefix>
               <InputGroup.Input ref={inputRef} autoFocus onKeyDown={onKey} placeholder="What are you working on?" className="text-base" />
               <InputGroup.Suffix className="pr-1.5">
-                <Button size="md" variant="primary" isDisabled={!text.trim()} onPress={submit} className="rounded-xl">
+                <Button size="md" variant="primary" isDisabled={!text.trim()} onPress={() => submit()} className="rounded-xl">
                   {isLog ? "Log" : "Start"}
                 </Button>
               </InputGroup.Suffix>
@@ -165,12 +192,12 @@ function QuickEntry() {
             </div>
           )}
         </div>
-        {text.trim() ? <Preview p={parsed} /> : (
+        {text.trim() ? <Preview p={parsed} plan={plan} onResolve={submit} /> : (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
             <Hint k="@">category</Hint>
             <Hint k="#">tag</Hint>
             <Hint k="25m">log time just spent</Hint>
-            <Hint k="9:00-10:30">log a past block</Hint>
+            <Hint k={getHour12() ? "9-10:30am" : "9:00-10:30"}>log a past block</Hint>
             <Hint k="!">mark as negative</Hint>
             <Hint k="↵">start timer</Hint>
             <Hint k="/">focus here</Hint>
@@ -185,7 +212,9 @@ function Hint({ k, children }: { k: string; children: ReactNode }) {
   return <span className="inline-flex items-center gap-1.5"><Kbd>{k}</Kbd>{children}</span>;
 }
 
-function Preview({ p }: { p: Parsed }) {
+const entryName = (e: Entry) => `“${e.description || e.category_name || "Untitled"}” (${fmtTime(e.started_at)}–${e.ended_at ? fmtTime(e.ended_at) : "now"})`;
+
+function Preview({ p, plan, onResolve }: { p: Parsed; plan: OverlapPlan<Entry> | null; onResolve: (how: "fit" | "trim") => void }) {
   const action = p.range
     ? `Log ${fmtTime(p.range.start)}–${fmtTime(p.range.end)}${p.range.start.getDate() !== new Date().getDate() ? " (yesterday)" : ""}`
     : p.durationMin ? `Log ${fmtDuration(p.durationMin * 60)} ending now` : "Start timer";
@@ -197,6 +226,23 @@ function Preview({ p }: { p: Parsed }) {
       {p.newCategory && <Chip size="sm" variant="tertiary"><Chip.Label>+ new category “{p.newCategory}”</Chip.Label></Chip>}
       <TagList tags={p.tags} />
       {p.flagged && <NegChip label="Negative" />}
+      {plan && plan.conflicts.length > 0 && <OverlapFix plan={plan} onResolve={onResolve} />}
+    </div>
+  );
+}
+
+function OverlapFix({ plan, onResolve }: { plan: OverlapPlan<Entry>; onResolve: (how: "fit" | "trim") => void }) {
+  const t = plan.trims;
+  const trimLabel = t && (t.length > 1 ? `Shorten ${t.length} entries to make room`
+    : t[0].start.getTime() === Date.parse(t[0].entry.started_at)
+      ? `End “${t[0].entry.description || t[0].entry.category_name || "Untitled"}” at ${fmtTime(t[0].end)}`
+      : `Start “${t[0].entry.description || t[0].entry.category_name || "Untitled"}” at ${fmtTime(t[0].start)}`);
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2">
+      <span className="inline-flex items-center gap-1.5"><TriangleAlert size={14} className="text-warning" />Overlaps {plan.conflicts.map(entryName).join(", ")}</span>
+      {plan.fit && <Button size="sm" variant="secondary" onPress={() => onResolve("fit")}>Log {fmtTime(plan.fit.start)}–{fmtTime(plan.fit.end)} instead</Button>}
+      {trimLabel && <Button size="sm" variant="secondary" onPress={() => onResolve("trim")}>{trimLabel}</Button>}
+      {!plan.fit && !trimLabel && <span className="text-muted">Change the times, or edit the existing entry below.</span>}
     </div>
   );
 }
@@ -306,7 +352,7 @@ function DayStrip({ entries, day, spans }: { entries: Entry[]; day: Date; spans:
           {hours.map((h) => (
             <g key={h}>
               {h % 24 !== 0 && <line x1={(h / 24) * width} x2={(h / 24) * width} y1={0} y2={H} stroke="var(--grid)" />}
-              <text x={(h / 24) * width} y={H + 14} textAnchor={h === 0 ? "start" : h === 24 ? "end" : "middle"}>{String(h).padStart(2, "0")}:00</text>
+              <text x={(h / 24) * width} y={H + 14} textAnchor={h === 0 ? "start" : h === 24 ? "end" : "middle"}>{fmtHour(h)}</text>
             </g>
           ))}
           {entries.map((e) => {
@@ -439,7 +485,7 @@ const toTime = (d: Date) => new Time(d.getHours(), d.getMinutes());
 const atTime = (base: Date, t: Time) => new Date(base.getFullYear(), base.getMonth(), base.getDate(), t.hour, t.minute);
 
 function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => void }) {
-  const { categories, act } = useApp();
+  const { categories, act, hour12 } = useApp();
   const start0 = new Date(initial.started_at);
   const [description, setDescription] = useState(initial.description);
   const [categoryId, setCategoryId] = useState<number | null>(initial.category_id);
@@ -487,10 +533,10 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
         <TextField value={tags} onChange={setTags} aria-label="Tags">
           <Input placeholder="#tags" />
         </TextField>
-        <TimeField aria-label="Start" value={start} onChange={(v) => v && setStart(v as Time)} hourCycle={24}>
+        <TimeField aria-label="Start" value={start} onChange={(v) => v && setStart(v as Time)} hourCycle={hour12 ? 12 : 24}>
           <TimeField.Group><TimeField.Input>{(seg) => <TimeField.Segment segment={seg} />}</TimeField.Input></TimeField.Group>
         </TimeField>
-        <TimeField aria-label="End" value={end} onChange={(v) => setEnd(v as Time | null)} hourCycle={24} isDisabled={running}>
+        <TimeField aria-label="End" value={end} onChange={(v) => setEnd(v as Time | null)} hourCycle={hour12 ? 12 : 24} isDisabled={running}>
           <TimeField.Group><TimeField.Input>{(seg) => <TimeField.Segment segment={seg} />}</TimeField.Input></TimeField.Group>
         </TimeField>
       </div>
