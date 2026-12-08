@@ -204,6 +204,28 @@ export interface WindowReport {
   instances: WindowInstance[];
 }
 
+// --- weekly plan --------------------------------------------------------------------
+
+export interface PlanBlock { id: number; category_id: number; dow: number; start_time: string; end_time: string; source: "manual" | "suggested" }
+export type NewBlock = { categoryId: number; dow: number; startTime: string; endTime: string };
+export type BlockStatus = "kept" | "partial" | "missed" | "untracked" | "in_progress" | "upcoming";
+export interface PlanOccurrence {
+  block_id: number; category_id: number; name: string; color_slot: Slot;
+  day: string; start: string; end: string; status: BlockStatus;
+  length_seconds: number; elapsed_seconds: number; kept_seconds: number; untracked_seconds: number;
+  replaced_by: { category_id: number | null; name: string | null; color_slot: Slot | null; seconds: number }[];
+}
+export interface PlanVsActual {
+  /** share of planned time (so far) spent on the planned activity */
+  kept_share: number | null;
+  by_category: {
+    category_id: number; name: string; color_slot: Slot;
+    planned_seconds: number; planned_total_seconds: number; kept_seconds: number; actual_seconds: number;
+  }[];
+  blocks: PlanOccurrence[];
+}
+export interface CategoryProfile { category_id: number; median_session_seconds: number | null; sessions: number; hours: { hour: number; seconds: number }[] }
+
 export const api = {
   listCategories: () => invoke<Category[]>("list_categories"),
   createCategory: (c: { name: string; colorSlot: number; weeklyTargetMinutes: number | null; dailyLimitMinutes: number | null }) =>
@@ -235,6 +257,13 @@ export const api = {
   createWindow: (w: { categoryId: number; kind: WindowKind; startTime: string; endTime: string }) => invoke<number>("create_window", w),
   updateWindow: (w: { id: number; categoryId: number; kind: WindowKind; startTime: string; endTime: string }) => invoke<void>("update_window", w),
   deleteWindow: (id: number) => invoke<void>("delete_window", { id }),
+  listPlan: () => invoke<PlanBlock[]>("list_plan"),
+  createPlanBlocks: (b: { categoryId: number; days: number[]; startTime: string; endTime: string }) => invoke<void>("create_plan_blocks", b),
+  updatePlanBlock: (b: { id: number } & NewBlock) => invoke<void>("update_plan_block", b),
+  deletePlanBlock: (id: number) => invoke<void>("delete_plan_block", { id }),
+  replaceSuggestedPlan: (blocks: NewBlock[]) => invoke<void>("replace_suggested_plan", { blocks }),
+  planVsActual: (from: Date, to: Date) => invoke<PlanVsActual>("plan_vs_actual", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
+  categoryProfile: (days = 28) => invoke<CategoryProfile[]>("category_profile", { tz: TZ, days }),
   windows: (from: Date, to: Date) => invoke<WindowReport[]>("windows", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
 };
 

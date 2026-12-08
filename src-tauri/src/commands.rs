@@ -18,6 +18,7 @@ fn db_err(e: sqlx::Error) -> String {
             Some("category_name_key") => return "A category with that name already exists.".into(),
             Some("entry_check") => return "An entry must end after it starts.".into(),
             Some("time_window_not_empty") => return "A window needs different start and end times.".into(),
+            Some("plan_block_not_empty") => return "A block needs different start and end times.".into(),
             _ => {}
         }
     }
@@ -425,6 +426,121 @@ pub async fn windows(db: State<'_, Db>, from: DateTime<Utc>, to: DateTime<Utc>, 
         .bind(from)
         .bind(to)
         .bind(tz)
+        .fetch_one(db.pool()?)
+        .await
+        .map_err(db_err)
+}
+
+// --- weekly plan ----------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockIn {
+    category_id: i64,
+    dow: i16,
+    start_time: String,
+    end_time: String,
+}
+
+#[tauri::command]
+pub async fn list_plan(db: State<'_, Db>) -> Res<Value> {
+    sqlx::query_scalar(
+        "select coalesce(json_agg(json_build_object(
+                    'id', b.id, 'category_id', b.category_id, 'dow', b.dow, 'source', b.source,
+                    'start_time', to_char(b.start_time, 'HH24:MI'), 'end_time', to_char(b.end_time, 'HH24:MI'))
+                order by b.dow, b.start_time), '[]')
+         from plan_block b",
+    )
+    .fetch_one(db.pool()?)
+    .await
+    .map_err(db_err)
+}
+
+/// Adds the block on each of `days` (ISO weekdays). Blocks the user adds are 'manual'.
+#[tauri::command]
+pub async fn create_plan_blocks(db: State<'_, Db>, category_id: i64, days: Vec<i16>, start_time: String, end_time: String) -> Res<()> {
+    sqlx::query(
+        "insert into plan_block (category_id, dow, start_time, end_time)
+         select $1, d, $3::time, $4::time from unnest($2::smallint[]) d",
+    )
+    .bind(category_id)
+    .bind(days)
+    .bind(start_time)
+    .bind(end_time)
+    .execute(db.pool()?)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Editing a block makes it the user's own ('manual'), so rebuilding the plan keeps it.
+#[tauri::command]
+pub async fn update_plan_block(db: State<'_, Db>, id: i64, category_id: i64, dow: i16, start_time: String, end_time: String) -> Res<()> {
+    sqlx::query(
+        "update plan_block set category_id = $2, dow = $3, start_time = $4::time, end_time = $5::time, source = 'manual'
+         where id = $1",
+    )
+    .bind(id)
+    .bind(category_id)
+    .bind(dow)
+    .bind(start_time)
+    .bind(end_time)
+    .execute(db.pool()?)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_plan_block(db: State<'_, Db>, id: i64) -> Res<()> {
+    sqlx::query("delete from plan_block where id = $1")
+        .bind(id)
+        .execute(db.pool()?)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+/// Replaces the previously suggested blocks with a new suggestion; the user's own blocks stay.
+#[tauri::command]
+pub async fn replace_suggested_plan(db: State<'_, Db>, blocks: Vec<BlockIn>) -> Res<()> {
+    let mut tx = db.pool()?.begin().await.map_err(db_err)?;
+    sqlx::query("delete from plan_block where source = 'suggested'")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    for b in blocks {
+        sqlx::query(
+            "insert into plan_block (category_id, dow, start_time, end_time, source)
+             values ($1, $2, $3::time, $4::time, 'suggested')",
+        )
+        .bind(b.category_id)
+        .bind(b.dow)
+        .bind(b.start_time)
+        .bind(b.end_time)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)
+}
+
+#[tauri::command]
+pub async fn plan_vs_actual(db: State<'_, Db>, from: DateTime<Utc>, to: DateTime<Utc>, tz: String) -> Res<Value> {
+    sqlx::query_scalar("select analytics.plan_vs_actual($1, $2, analytics.resolve_tz($3))")
+        .bind(from)
+        .bind(to)
+        .bind(tz)
+        .fetch_one(db.pool()?)
+        .await
+        .map_err(db_err)
+}
+
+#[tauri::command]
+pub async fn category_profile(db: State<'_, Db>, tz: String, days: i32) -> Res<Value> {
+    sqlx::query_scalar("select analytics.category_profile(analytics.resolve_tz($1), $2)")
+        .bind(tz)
+        .bind(days)
         .fetch_one(db.pool()?)
         .await
         .map_err(db_err)

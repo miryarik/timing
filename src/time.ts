@@ -257,3 +257,12 @@ export function parseQuick(input: string, categories: Category[], now = new Date
 
   return { description: words.join(" "), category, newCategory, tags, flagged, durationMin, range };
 }
+
+// --- clock minutes ------------------------------------------------------------------
+
+/** "22:30" -> 1350 */
+export const toMinutes = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+/** 1350 -> "22:30" (wraps around midnight) */
+export const toHHMM = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+/** 1350 -> "10:30 PM" or "22:30", following the clock setting */
+export const fmtClockMinutes = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return fmtTime(new Date(2000, 0, 1, Math.floor(m / 60), m % 60)); };

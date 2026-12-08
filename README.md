@@ -37,10 +37,11 @@ Type in the quick-entry bar on **Track** (press `/` to focus it):
 | `read @reading` | an unknown `@word` creates the category |
 | `youtube @Social media 40m !` | a standalone `!` flags the entry as **negative time** |
 
-If a block would overlap an existing entry, the preview says which one and offers to log only the free part or to shorten the other entry. `Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode, and the **12h/24h** button switches every time in the app between AM/PM and 24-hour (it defaults to your system's setting). In 12-hour mode a bare `2-4` means the most recent 2–4, AM or PM.
+If a block would overlap an existing entry, the preview says which one and offers to log only the free part or to shorten the other entry. `Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…5` switch tabs; the sun/moon button toggles dark mode, and the **12h/24h** button switches every time in the app between AM/PM and 24-hour (it defaults to your system's setting). In 12-hour mode a bare `2-4` means the most recent 2–4, AM or PM.
 
 Targets and limits in Categories take durations as you'd say them: `8h`, `1h 30m`, `90m`, `1:30`, or a bare number of hours. What you type is saved as is.
 
+- **Plan**: your ideal week, how the real week compares, and suggested adjustments (see below).
 - **Breakdown**: totals, change vs. the previous period, time per category, day-by-day stacked bars (with a table view), top activities, tags.
 - **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.
 - **Categories**: name, color, weekly target, archive, and when the category counts as negative.
@@ -58,6 +59,25 @@ For each night, `analytics.windows` works out:
 It then marks the night *kept*, *disrupted*, *missed* or, for windows where something should not happen, *broken*. Nights with nothing logged nearby are left out.
 
 Track shows the windows under the day's timeline, along with how last night went. Insights adds a night-by-night chart, median start and end times, what takes over the window, and patterns such as "on nights with Bigg Boss in the window, sleep started 2h later" once there are enough nights.
+
+### Plan
+
+**Plan** holds the week you're aiming for as blocks (Study, weekdays 9–11 AM; Sleep every day 10 PM–7 AM). **Build my plan from goals** fills it in for you:
+- every *should happen* time window becomes a daily block;
+- each weekly target is split into sessions of your usual length and placed in free time, at the hours you already tend to do that activity (from the last 28 days), with a short gap between blocks.
+
+Click a block to change or delete it, or click an empty spot to add one. Blocks you add or edit yourself are kept when the plan is rebuilt.
+
+*Plan vs reality* (`analytics.plan_vs_actual`) compares each planned block with what was logged in it. A block is *kept* (80% or more spent on the planned activity), *partly* kept, *missed* (something else took it), or *not logged*. The page shows the share of the plan you followed, planned vs done per activity, day-by-day lanes (planned outlines over what you logged), the blocks that slipped most, and what sticking to the plan would have changed ("6h more study, 3h 20m less gaming").
+
+*Suggestions* (`src/advice.ts`) turn the last two weeks into concrete changes, biggest gain first:
+- move a late bedtime back gradually, 30 minutes a night, with a dated schedule;
+- wrap up whatever keeps running into a window, by 30 minutes before it opens;
+- stay out of *should not happen* windows, and keep to daily limits;
+- spread what's left of a weekly target over the remaining days, and suggest a reachable target when the current one would need more than 8 hours a day;
+- protect planned blocks that keep getting taken over.
+
+Each suggestion says what it's based on ("13 nights tracked") and labels how sure it is: *early guess* (under 3 nights or days), *some evidence*, or *clear pattern* (7 or more). Everything is computed locally; no data leaves your machine.
 
 ### Negative time
 

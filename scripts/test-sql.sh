@@ -209,6 +209,42 @@ begin
   select string_agg((x->>'day') || ' ' || (x->>'status'), ',' order by x->>'day') into t from json_array_elements(j->'instances') x;
   assert t = '2026-05-31 no_data,2026-06-01 broken,2026-06-02 kept,2026-06-03 kept', 'avoid statuses: ' || t;
 end $$;
+
+-- 13. plan vs reality: a 09:00-11:00 block, half kept, the rest taken over or untracked;
+--     a block across midnight belongs to the day it starts
+do $$
+declare
+  tz constant text := 'Europe/Berlin';
+  d constant date := '2026-06-10';
+  bed bigint; work bigint; gym bigint;
+  j json; b json; c json;
+begin
+  delete from entry; delete from time_window;
+  select id into bed from category where name = 'Bed';
+  select id into work from category where name = 'Work';
+  select id into gym from category where name = 'Gym';
+  insert into plan_block (category_id, dow, start_time, end_time) values
+    (work, extract(isodow from d), '09:00', '11:00'),
+    (bed, extract(isodow from d), '23:00', '07:00');
+  insert into entry (category_id, started_at, ended_at) values
+    (work, '2026-06-10 09:30 Europe/Berlin', '2026-06-10 10:30 Europe/Berlin'),
+    (gym,  '2026-06-10 10:30 Europe/Berlin', '2026-06-10 11:00 Europe/Berlin'),
+    (bed,  '2026-06-10 23:00 Europe/Berlin', '2026-06-11 07:00 Europe/Berlin');
+  j := analytics.plan_vs_actual('2026-06-10 00:00 Europe/Berlin', '2026-06-12 00:00 Europe/Berlin', tz);
+
+  select x into b from json_array_elements(j->'blocks') x where (x->>'category_id')::bigint = work;
+  assert b->>'status' = 'partial' and (b->>'kept_seconds')::numeric = 3600, 'work block: ' || b;
+  assert (b->>'untracked_seconds')::numeric = 1800 and (b->'replaced_by'->0->>'name') = 'Gym'
+         and (b->'replaced_by'->0->>'seconds')::numeric = 1800, 'replaced/untracked: ' || b;
+
+  select x into b from json_array_elements(j->'blocks') x where (x->>'category_id')::bigint = bed;
+  assert b->>'status' = 'kept' and b->>'day' = '2026-06-10', 'overnight block: ' || b;
+
+  select x into c from json_array_elements(j->'by_category') x where (x->>'category_id')::bigint = work;
+  assert (c->>'planned_seconds')::numeric = 7200 and (c->>'actual_seconds')::numeric = 3600
+         and (c->>'kept_seconds')::numeric = 3600, 'by category: ' || c;
+  assert round((j->>'kept_share')::numeric, 3) = round((3600 + 28800) / (7200 + 28800.0), 3), 'kept share: ' || (j->>'kept_share');
+end $$;
 SQL
 
 dropdb "$DB"

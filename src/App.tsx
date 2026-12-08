@@ -5,12 +5,14 @@ import { api, errorText, type Category, type Entry } from "./api";
 import { AppCtx, Dot, useNow, type AppState } from "./shared";
 import { fmtClock, getHour12, setHour12 } from "./time";
 import Track from "./views/Track";
+import Plan from "./views/Plan";
 import Breakdown from "./views/Breakdown";
 import Insights from "./views/Insights";
 import Categories from "./views/Categories";
 
 const VIEWS = [
   { key: "track", label: "Track", el: Track },
+  { key: "plan", label: "Plan", el: Plan },
   { key: "breakdown", label: "Breakdown", el: Breakdown },
   { key: "insights", label: "Insights", el: Insights },
   { key: "categories", label: "Categories", el: Categories },
@@ -51,7 +53,7 @@ export default function App() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  // Ctrl/Cmd+1..4 switches tabs; refresh when the window regains focus.
+  // Ctrl/Cmd+1..5 switches tabs; refresh when the window regains focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key >= "1" && e.key <= String(VIEWS.length)) {
