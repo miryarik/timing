@@ -1,8 +1,7 @@
 mod commands;
+mod db;
 
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
-use std::str::FromStr;
 
 /// Database handle. If the connection failed at startup the app still opens
 /// and every command reports the reason, instead of the window never appearing.
@@ -16,33 +15,28 @@ impl Db {
     }
 }
 
-/// `DATABASE_URL` if set, otherwise the local server over the default Unix
-/// socket as the current OS user, database `PGDATABASE` or `timing`
-/// (standard PG* env vars apply), e.g. `PGDATABASE=timing_dev npm run tauri dev`.
-async fn connect() -> Result<PgPool, String> {
-    let opts = match std::env::var("DATABASE_URL") {
-        Ok(url) => PgConnectOptions::from_str(&url).map_err(|e| e.to_string())?,
-        Err(_) if std::env::var("PGDATABASE").is_ok() => PgConnectOptions::new(),
-        Err(_) => PgConnectOptions::new().database("timing"),
-    };
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .connect_with(opts)
-        .await
-        .map_err(|e| e.to_string())?;
+/// Open the database (see db.rs for where it lives) and bring its schema up to date.
+async fn connect(app_id: &str) -> Result<db::Opened, String> {
+    let opened = db::open(app_id).await?;
     sqlx::migrate!("./migrations")
-        .run(&pool)
+        .run(&opened.pool)
         .await
         .map_err(|e| format!("migration failed: {e}"))?;
-    Ok(pool)
+    Ok(opened)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = tauri::async_runtime::block_on(connect());
-    if let Err(e) = &db {
+    let context = tauri::generate_context!();
+    let opened = tauri::async_runtime::block_on(connect(&context.config().identifier));
+    if let Err(e) = &opened {
         eprintln!("timing: could not open database: {e}");
     }
+    let (db, mut server) = match opened {
+        Ok(o) => (Ok(o.pool), o.server),
+        Err(e) => (Err(e), None),
+    };
+    let pool = db.as_ref().ok().cloned();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -77,6 +71,16 @@ pub fn run() {
             commands::category_profile,
             commands::sleep_regularity,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while running tauri application")
+        .run(move |_, event| {
+            // Quitting: close our connections, then stop the app's own server (if it runs
+            // one) so it isn't left running in the background.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(p) = &pool {
+                    tauri::async_runtime::block_on(p.close());
+                }
+                drop(server.take());
+            }
+        });
 }

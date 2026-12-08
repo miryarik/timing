@@ -1,0 +1,6 @@
+[env]
+# PostgreSQL version bundled into the app (postgresql_embedded "bundled" feature).
+# Pinned exactly so builds are reproducible and fetch one release instead of listing
+# them all. Minor updates (18.x) are safe; a new major version cannot open existing
+# users' data folders, so change the major only together with an upgrade path.
+POSTGRESQL_VERSION = "=18.7.0"

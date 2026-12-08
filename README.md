@@ -4,7 +4,17 @@ Desktop time tracker: log time with minimal friction, see where it went, and use
 
 Stack: **Tauri 2** (Rust) · **React + TypeScript** (Vite) with **HeroUI v3** + Tailwind v4 · **PostgreSQL**. Analytics are SQL functions in Postgres; the Rust layer only binds arguments and passes JSON through.
 
-## Setup (Ubuntu)
+## Installing
+
+Install the package for your system (`.deb`, `.rpm`, AppImage, or the Windows `.exe`/`.msi`) and open it. Nothing else is needed: the app ships its own PostgreSQL 18 and sets it up on first run.
+
+Where the data lives is decided once, on first run, and saved in `database.json` in the app's data folder: `~/.local/share/app.timing.desktop/` on Linux, `%LOCALAPPDATA%\app.timing.desktop\` on Windows.
+- If the machine's own PostgreSQL already has a database called `timing` that your user can open, the app keeps using it.
+- Otherwise the app runs its own private server from that folder (data in `data/`, listening only on 127.0.0.1 with a generated password). It starts with the app and stops when you quit.
+
+To move to the app's own server later, delete `database.json` (and the system `timing` database, or rename it). `DATABASE_URL` or `PGDATABASE`, when set, override all of this.
+
+## Building from source (Ubuntu)
 
 ```sh
 # Tauri system libraries
@@ -13,14 +23,11 @@ sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
 # Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# Database: the app connects to database `timing` on the local server as your OS user
-createdb timing          # or set DATABASE_URL=postgres://user:pass@host/db
-
 npm install
 npm run tauri dev
 ```
 
-Migrations in `src-tauri/migrations/` run automatically at startup.
+Migrations in `src-tauri/migrations/` run automatically at startup. The first build downloads the PostgreSQL binaries to bundle (about 40 MB, from theseus-rs/postgresql-binaries on GitHub); the version is pinned in `src-tauri/.cargo/config.toml`. `npx tauri build` makes the installers. Windows installers have to be built on Windows: install the Visual Studio C++ build tools, Rust and Node, then run the same commands.
 
 **Sample data:** to see the app with data, seed a scratch copy, never your real database: `createdb timing_demo && PGDATABASE=timing_demo npm run tauri dev` (starting it once creates the schema), then `PGDATABASE=timing_demo npm run seed`.
 
@@ -127,6 +134,7 @@ npm run typecheck     # TypeScript
 npm run test:sql      # builds a throwaway DB from the migrations and asserts the analytics
 npm run test:stats    # change detection and forecasts on synthetic series
 cargo check --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml -- --ignored   # runs the app's own server: first run, crash, restart
 ```
 
 To try changes without touching your real data, run against a copy of the database:
