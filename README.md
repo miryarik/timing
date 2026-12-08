@@ -51,7 +51,7 @@ If a block would overlap an existing entry, the preview says which one and offer
 Goals take durations as you'd say them: `8h`, `1h 30m`, `90m`, `1:30`, or a bare number of hours. What you type is saved as is.
 
 - **Plan**: your ideal week, how the real week compares, and suggested adjustments (see below).
-- **Insights**: *Where time went* shows totals for any period, change vs. the previous period, time per activity, day-by-day stacked bars (with a table view), top activities and tags. *Patterns* covers the last 28 days: a 24-hour clock of your typical day (each hour filled with what you usually do then, set times around the outside); findings as tiles, one number each (click for the full sentence); weekly goals with an even-pace marker, end-of-week projection and streaks; focus (session length, deep-work share, switches); a weekday × hour heatmap; trends per activity; time you want back; and set times.
+- **Insights**: *Where time went* shows totals for any period, change vs. the previous period, time per activity, day-by-day stacked bars (with a table view), top activities and tags. *Patterns* covers the last 28 days: a 24-hour clock of your typical day (each hour filled with what you usually do then, set times around the outside); findings as tiles, one number each (click for the full sentence); weekly goals with an even-pace marker, the likely range by Sunday and the chance of reaching the goal, and streaks; sleep regularity and how much later sleep runs on weekends; focus (session length, deep-work share, switches); a weekday × hour heatmap; trends per activity; time you want back; and set times.
 - **Settings**: the guided setup; activities with color, weekly goal, archive, and when time on them is time you want back; and set times.
 
 ### Set times (time windows)
@@ -101,7 +101,7 @@ Today hatches these stretches on the day strip and labels them on each entry. In
 - goal time lost on negative days
 - the worst weekday
 - the hours when it concentrates
-- the trend
+- a real change in how much of it there is (see change detection below)
 
 The GitHub button in the header opens the author's page in your browser (through Tauri's opener plugin, allowed only for that address).
 
@@ -111,14 +111,21 @@ All in `src-tauri/migrations/`, schema `analytics`:
 
 - Entries are clipped to the requested range and split at **local** midnight/hour boundaries in your time zone (DST-safe). A running timer counts up to now.
 - The database rejects overlapping entries (`EXCLUDE USING gist`) and allows only one running timer, so time is never double-counted.
-- **Trends** use least-squares regression (`regr_slope`, `regr_r2`) of daily minutes over the last 28 completed days, with zero days included. A trend is shown only when r² ≥ 0.15 and the slope is ≥ 1 min/day per week; otherwise it says "steady". Consistency is the coefficient of variation.
-- **Goals** compare this week's time with where an even pace would put you now, project to Sunday, and count consecutive past weeks that hit the target.
+- **Trends** use least-squares regression (`regr_slope`, `regr_r2`) of daily minutes over the last 28 completed days, with zero days included. Consistency is the coefficient of variation.
+- **Goals** compare this week's time with where an even pace would put you now, and count consecutive past weeks that hit the target.
+- **Sleep regularity** (`analytics.sleep_regularity`, for activities with a "should happen" set time) is the Sleep Regularity Index (Phillips et al., 2017): the day is sampled every 15 minutes, and SRI = 200 × P(same state as 24 hours later) − 100, so 100 means the same hours every day. Only pairs of days that both have entries count. **Social jetlag** is the median midpoint of Friday and Saturday nights minus that of work nights. A night is grouped by the date 12 hours before it starts.
+
+In the app (`src/stats.ts`, `src/habits.ts`), on the daily series from the first day you tracked:
+
+- **Change detection** finds when a habit changed level ("study went from 1h 10m to 3h 51m a day since Nov 26"). It uses binary segmentation with segments of at least 7 days, so weekday rhythms can't fake a change. A split is kept only if a permutation test (499 shuffles) gives p < 0.05, Bonferroni-corrected for each further split, and only if the level moves by at least 15 min and 25%. Otherwise the trend reads "steady". It needs 14 days of data.
+- **Forecasts** resample your own recent days (a bootstrap, 2000 runs) to fill the rest of the week. The recent days are those since the last change if that was at least a week ago, otherwise the last 14. The 10th–90th percentile range is shown as the shaded band on goal bars, and the share of runs that reach the goal is the "chance". The random numbers are seeded, so the same data always gives the same numbers.
 
 ## Development
 
 ```sh
 npm run typecheck     # TypeScript
 npm run test:sql      # builds a throwaway DB from the migrations and asserts the analytics
+npm run test:stats    # change detection and forecasts on synthetic series
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 

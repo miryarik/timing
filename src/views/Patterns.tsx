@@ -121,6 +121,8 @@ export interface Finding {
   detail?: string;
   /** small chart: a series of values, or a meter (value of max) */
   spark?: number[];
+  /** spark index where a change took effect: bars before it are drawn lighter */
+  split?: number;
   meter?: { value: number; max: number };
 }
 
@@ -140,7 +142,7 @@ export function FindingTiles({ items }: { items: Finding[] }) {
             {f.slot !== undefined && <span className="mt-1"><Dot slot={f.slot} size={8} /></span>}
             {f.label}
           </span>
-          {f.spark && <Spark values={f.spark} slot={f.slot ?? null} />}
+          {f.spark && <Spark values={f.spark} slot={f.slot ?? null} split={f.split} />}
           {f.meter && <Bar {...f.meter} slot={f.slot ?? null} />}
           {open === f.key && f.detail && <span className="text-xs leading-relaxed text-muted">{f.detail}</span>}
         </button>
@@ -149,12 +151,12 @@ export function FindingTiles({ items }: { items: Finding[] }) {
   );
 }
 
-function Spark({ values, slot }: { values: number[]; slot: Slot | null }) {
+function Spark({ values, slot, split }: { values: number[]; slot: Slot | null; split?: number }) {
   const max = Math.max(1, ...values);
   return (
     <span className="flex h-7 items-end gap-px" aria-hidden>
       {values.map((v, k) => (
-        <span key={k} className="flex-1 rounded-t-[2px]" style={{ height: `${Math.max(4, (v / max) * 100)}%`, background: slot != null ? slotColor(slot) : "var(--accent)", opacity: v ? 0.85 : 0.2 }} />
+        <span key={k} className="flex-1 rounded-t-[2px]" style={{ height: `${Math.max(4, (v / max) * 100)}%`, background: slot != null ? slotColor(slot) : "var(--accent)", opacity: !v ? 0.2 : split != null && k < split ? 0.35 : 0.9 }} />
       ))}
     </span>
   );

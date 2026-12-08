@@ -79,10 +79,10 @@ function Suggestions() {
   const now = useMemo(() => new Date(), [version]);
   const to = addDays(startOfDay(now), 1);
   const data = useLoad(async () => {
-    const [windows, insights, report, plan] = await Promise.all([
-      api.windows(addDays(to, -14), to), api.insights(28), api.report(addDays(to, -7), to), api.planVsActual(addDays(to, -7), to),
+    const [windows, insights, report, plan, regularity] = await Promise.all([
+      api.windows(addDays(to, -14), to), api.insights(28), api.report(addDays(to, -7), to), api.planVsActual(addDays(to, -7), to), api.sleepRegularity(28),
     ]);
-    return buildAdvice({ windows, goals: insights.goals, negative: report.negative, plan, now });
+    return buildAdvice({ windows, goals: insights.goals, negative: report.negative, plan, trends: insights.trends, regularity, now });
   }, [version]);
   const [all, setAll] = useState(false);
   const list = data.data ?? [];

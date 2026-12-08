@@ -6,6 +6,8 @@ import { Dot, EmptyNote, Panel } from "../shared";
 import { daysIn, fmtDuration, fmtHour, fmtPct, fmtTime } from "../time";
 import { Delta } from "./Breakdown";
 import { FindingTiles, type Finding } from "./Patterns";
+import { changePoints } from "../stats";
+import { dayLabel } from "../habits";
 
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -24,7 +26,7 @@ function clockFromNoonOffset(offset: number) {
   return fmtTime(new Date(2000, 0, 1, Math.floor(s / 3600), Math.floor((s % 3600) / 60)));
 }
 
-export function negativePatterns(n: Negative): Finding[] {
+export function negativePatterns(n: Negative, days: string[] = [], trackedFrom: string | null = null): Finding[] {
   const out: Finding[] = [];
   const nm = (s: string | null) => s ?? "No activity";
 
@@ -81,10 +83,19 @@ export function negativePatterns(n: Negative): Finding[] {
     if (share >= 0.3) out.push({ key: "hours", tone: "warn", value: `${fmtHour(best)}–${fmtHour(best + 2)}`, label: `${fmtPct(share)} of it happens then`, spark: byHour });
   }
 
-  const tr = n.trend;
-  if (tr.n >= 14 && tr.r2 != null && tr.slope_min_per_day_per_week != null && tr.r2 >= 0.15 && Math.abs(tr.slope_min_per_day_per_week) >= 1) {
-    const sl = tr.slope_min_per_day_per_week;
-    out.push({ key: "trend", tone: sl > 0 ? "bad" : "good", value: `${sl > 0 ? "↑" : "↓"} ${fmtDuration(Math.abs(sl) * 60)}`, label: `a day, ${sl > 0 ? "more" : "less"} every week` });
+  // a real change in the daily total (stats.changePoints), counting from the first tracked day
+  const kept = trackedFrom ? days.filter((d) => d >= trackedFrom) : [];
+  if (kept.length >= 14) {
+    const total = new Map<string, number>();
+    n.daily.forEach((r) => total.set(r.day, (total.get(r.day) ?? 0) + r.seconds / 60));
+    const xs = kept.map((d) => total.get(d) ?? 0);
+    const c = changePoints(xs, { seed: 99 }).pop();
+    if (c) {
+      const up = c.after > c.before;
+      out.push({ key: "trend", tone: up ? "bad" : "good", value: `${fmtDuration(c.before * 60)} → ${fmtDuration(c.after * 60)}`,
+        label: `a day, ${up ? "up" : "down"} since ${dayLabel(kept[c.index])}`, spark: xs, split: c.index,
+        detail: `A change this size would show up by chance about ${Math.max(1, Math.round(c.p * 100))} times in 100.` });
+    }
   }
   return out;
 }
@@ -107,7 +118,7 @@ function reasonText(c: Negative["by_category"][number]) {
   return `${parts.join(" · ")} · ${c.days} ${c.days === 1 ? "day" : "days"}`;
 }
 
-export default function NegativeSection({ n, from, to, windowDays }: { n: Negative; from: Date; to: Date; windowDays: number }) {
+export default function NegativeSection({ n, from, to, windowDays, trackedFrom = null }: { n: Negative; from: Date; to: Date; windowDays: number; trackedFrom?: string | null }) {
   const title = <span className="inline-flex items-center gap-2"><Flag size={16} className="text-danger" />Time you want back</span>;
   if (n.total_seconds === 0 && n.prev_total_seconds === 0) {
     return (
@@ -121,13 +132,13 @@ export default function NegativeSection({ n, from, to, windowDays }: { n: Negati
   }
 
   const trackedDays = n.negative_days + n.clean_days;
-  const patterns = negativePatterns(n);
+  const days = daysIn(from, to);
+  const patterns = negativePatterns(n, days, trackedFrom);
   const series: Series[] = n.by_category
     .map((c) => ({ key: String(c.category_id ?? "none"), name: c.name ?? "No activity", slot: c.category_id == null ? null : c.color_slot }))
     .sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
   const byDay = new Map<string, number>();
   n.daily.forEach((r) => byDay.set(`${r.day}|${r.category_id ?? "none"}`, r.seconds));
-  const days = daysIn(from, to);
 
   return (
     <Panel title={title} aside="Entries you flagged, activities you want to cut out, and time past a daily max">

@@ -224,6 +224,15 @@ export interface PlanVsActual {
   }[];
   blocks: PlanOccurrence[];
 }
+/** Sleep Regularity Index (-100..100) and social jetlag for an activity with a set time. */
+export interface Regularity {
+  category_id: number; name: string; color_slot: Slot;
+  sri: number | null; day_pairs: number;
+  /** median midpoint of the night, minutes after noon, on nights before work days / Fri-Sat nights */
+  mid_work: number | null; mid_free: number | null; n_work: number; n_free: number;
+  social_jetlag_minutes: number | null; median_seconds: number | null;
+  nights: { night: string; mid: number; seconds: number; free: boolean }[];
+}
 export interface CategoryProfile { category_id: number; median_session_seconds: number | null; sessions: number; hours: { hour: number; seconds: number }[] }
 
 export const api = {
@@ -264,6 +273,7 @@ export const api = {
   replaceSuggestedPlan: (blocks: NewBlock[]) => invoke<void>("replace_suggested_plan", { blocks }),
   planVsActual: (from: Date, to: Date) => invoke<PlanVsActual>("plan_vs_actual", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
   categoryProfile: (days = 28) => invoke<CategoryProfile[]>("category_profile", { tz: TZ, days }),
+  sleepRegularity: (days = 28) => invoke<Regularity[]>("sleep_regularity", { tz: TZ, days }),
   windows: (from: Date, to: Date) => invoke<WindowReport[]>("windows", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
 };
 

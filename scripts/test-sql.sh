@@ -255,6 +255,33 @@ begin
   assert (b->>'length_seconds')::numeric = 3600 and (b->>'kept_seconds')::numeric = 1800 and b->>'status' = 'partial',
          'block created mid-way counts from then: ' || b;
 end $$;
+
+-- 14. sleep regularity: the same hours every night scores 100; moving Friday and
+--     Saturday nights 3 hours later gives 180 minutes of social jetlag and a lower score
+do $$
+declare
+  tz constant text := 'Europe/Berlin';
+  today date := (now() at time zone tz)::date;
+  bed bigint;
+  j json;
+begin
+  delete from entry; delete from time_window; delete from plan_block;
+  select id into bed from category where name = 'Bed';
+  insert into time_window (category_id, kind, start_time, end_time) values (bed, 'within', '23:00', '07:00');
+  insert into entry (category_id, started_at, ended_at)
+  select bed, (d + time '23:00') at time zone tz, (d + 1 + time '07:00') at time zone tz
+  from generate_series(today - 40, today - 1, interval '1 day') g, lateral (select g::date as d) x;
+
+  j := analytics.sleep_regularity(tz, 28)->0;
+  assert (j->>'sri')::numeric = 100 and (j->>'day_pairs')::int = 27, 'regular sleep: ' || j;
+  assert (j->>'social_jetlag_minutes')::numeric = 0 and (j->>'mid_work')::numeric = 900, 'no jetlag: ' || j;
+
+  update entry set started_at = started_at + interval '3 hours', ended_at = ended_at + interval '3 hours'
+  where extract(isodow from (started_at at time zone tz)::date) in (5, 6);
+  j := analytics.sleep_regularity(tz, 28)->0;
+  assert (j->>'social_jetlag_minutes')::numeric = 180, 'social jetlag: ' || j;
+  assert (j->>'sri')::numeric between 50 and 95, 'irregular sleep scores lower: ' || (j->>'sri');
+end $$;
 SQL
 
 dropdb "$DB"

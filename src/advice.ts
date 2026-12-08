@@ -7,7 +7,8 @@
 // Times of day are measured as offsets from the set time they belong to (a bedtime of
 // 03:12 is "+5h 12m after a 22:00 start"), so averages never break across midnight.
 
-import type { Goal, Negative, PlanVsActual, Slot, WindowReport } from "./api";
+import type { Goal, Negative, PlanVsActual, Regularity, Slot, Trend, WindowReport } from "./api";
+import { habits, weekForecast } from "./habits";
 import { addDays, fmtClockMinutes, fmtDuration, fmtPct, startOfDay, toMinutes } from "./time";
 
 export type Confidence = "early" | "some" | "solid";
@@ -78,10 +79,12 @@ function nightLabel(k: number, now: Date) {
   return addDays(startOfDay(now), k).toLocaleDateString([], { weekday: "short" });
 }
 
-export function buildAdvice({ windows, goals, negative, plan, now = new Date() }: {
-  windows: WindowReport[]; goals: Goal[]; negative: Negative | null; plan: PlanVsActual | null; now?: Date;
+export function buildAdvice({ windows, goals, negative, plan, trends = [], regularity = [], now = new Date() }: {
+  windows: WindowReport[]; goals: Goal[]; negative: Negative | null; plan: PlanVsActual | null;
+  trends?: Trend[]; regularity?: Regularity[]; now?: Date;
 }): Advice[] {
   const out: Advice[] = [];
+  const hs = habits(trends);
 
   for (const w of windows) {
     const done = w.instances.filter((i) => i.status !== "no_data" && i.status !== "in_progress");
@@ -194,10 +197,12 @@ export function buildAdvice({ windows, goals, negative, plan, now = new Date() }
     });
   }
 
-  // --- weekly goals
+  // --- weekly goals: only when the forecast says the goal is more likely missed than not
   for (const g of goals) {
     const gap = g.target_seconds - g.done_seconds;
-    if (gap <= 0 || g.projected_seconds >= g.target_seconds || g.week_elapsed < 1 / 7) continue;
+    if (gap <= 0 || g.week_elapsed < 1 / 7) continue;
+    const f = weekForecast(g, hs.get(g.category_id));
+    if (f ? f.chance >= 0.6 : g.projected_seconds >= g.target_seconds) continue;
     const daysLeft = Math.max(1, Math.ceil((1 - g.week_elapsed) * 7));
     const perDay = gap / daysLeft;
     out.push({
@@ -205,10 +210,31 @@ export function buildAdvice({ windows, goals, negative, plan, now = new Date() }
       title: `${fmtDuration(perDay)} of ${g.name} a day to reach ${fmtDuration(g.target_seconds)} this week`,
       gain: { value: fmtDuration(perDay), label: `a day for ${days(daysLeft)}`, need: true },
       visual: { kind: "target", slot: g.color_slot, done: g.done_seconds, target: g.target_seconds, daysLeft },
-      why: `You've done ${fmtDuration(g.done_seconds)} so far; at this pace the week ends at about ${fmtDuration(g.projected_seconds)}.`
+      why: (f
+        ? `You've done ${fmtDuration(g.done_seconds)} so far. Days like your recent ones would end the week at ${fmtDuration(f.low)}–${fmtDuration(f.high)}, a ${fmtPct(f.chance)} chance of the goal.`
+        : `You've done ${fmtDuration(g.done_seconds)} so far; at this pace the week ends at about ${fmtDuration(g.projected_seconds)}.`)
         + (perDay > 8 * 3600 ? ` More than 8 hours a day is hard to keep up. A goal of about ${fmtDuration(Math.ceil((g.done_seconds + daysLeft * 4 * 3600) / 3600) * 3600)} would be reachable at 4 hours a day.` : ""),
       weeklySeconds: gap,
-      basis: `Based on this week so far`, confidence: g.week_elapsed >= 3 / 7 ? "solid" : "some",
+      basis: f ? `Based on your last ${days(f.basis)}` : `Based on this week so far`,
+      confidence: f ? confidence(f.basis) : g.week_elapsed >= 3 / 7 ? "solid" : "some",
+    });
+  }
+
+  // --- social jetlag: weekend nights far from weekday nights
+  for (const x of regularity) {
+    const jl = x.social_jetlag_minutes;
+    if (jl == null || x.mid_work == null || x.mid_free == null || x.n_free < 2 || x.n_work < 3 || Math.abs(jl) < 60) continue;
+    const half = (x.median_seconds ?? 8 * 3600) / 120;
+    const at = (mid: number): Span => [720 + mid - half, 720 + mid + half];
+    out.push({
+      id: `jetlag-${x.category_id}`,
+      title: `Keep weekend ${x.name} within an hour of weekdays`,
+      gain: { value: fmtDuration(Math.abs(jl) * 60 - 3600), label: "less weekend jetlag" },
+      visual: { kind: "shift", slot: x.color_slot, now: at(x.mid_free), goal: at(x.mid_work) },
+      why: `On Friday and Saturday nights your ${x.name} is centred ${fmtDuration(Math.abs(jl) * 60)} ${jl > 0 ? "later" : "earlier"} than before work days. `
+        + `Shifting back and forth every week works like jetlag; sleep researchers link it to tiredness early in the week.`,
+      weeklySeconds: Math.abs(jl) * 60 * 2,
+      basis: `Based on ${x.n_work + x.n_free} nights`, confidence: confidence(Math.min(x.n_free * 3, x.n_work)),
     });
   }
 

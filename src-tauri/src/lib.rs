@@ -75,6 +75,7 @@ pub fn run() {
             commands::replace_suggested_plan,
             commands::plan_vs_actual,
             commands::category_profile,
+            commands::sleep_regularity,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

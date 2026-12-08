@@ -2,29 +2,27 @@ import { useMemo, useState } from "react";
 import Breakdown, { Segmented } from "./Breakdown";
 import { Card, Chip } from "@heroui/react";
 import { CircleAlert, CircleCheck, CircleX, Clock, Flame, MoveRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
-import { api, type CategoryProfile, type Goal, type Insights as InsightsData, type Report, type Slot, type Trend, type WindowReport } from "../api";
+import { api, type CategoryProfile, type Goal, type Insights as InsightsData, type Regularity, type Report, type Slot, type WindowReport } from "../api";
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
-import { addDays, fmtDuration, fmtHour, fmtPct, startOfDay, weekly } from "../time";
+import { addDays, fmtClockMinutes, fmtDuration, fmtHour, fmtPct, startOfDay } from "../time";
 import NegativeSection from "./NegativeSection";
 import { DayClock, FindingTiles, type Finding } from "./Patterns";
+import { dayLabel, enoughDays, habits, trackedFrom, weekForecast, type Habit } from "../habits";
+import type { Forecast } from "../stats";
 import { WindowsSection } from "./Windows";
 
 const WINDOW_DAYS = 28;
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-// A slope is only reported as a trend when the line explains a meaningful part
-// of the day-to-day variation and the change is big enough to notice.
-const MIN_R2 = 0.15;
-const MIN_SLOPE = 1; // minutes/day gained or lost per week
-
-export function trendLabel(t: Trend): { text: string; dir: "up" | "down" | "flat" | "none" } {
-  if (t.slope_min_per_day_per_week == null || t.r2 == null || t.active_days < 4) return { text: "Not enough data", dir: "none" };
-  if (t.r2 >= MIN_R2 && Math.abs(t.slope_min_per_day_per_week) >= MIN_SLOPE) {
-    const s = t.slope_min_per_day_per_week;
-    return { text: `${s > 0 ? "Rising" : "Falling"}: ${weekly(s)}`, dir: s > 0 ? "up" : "down" };
+/** What happened to an activity's daily level: a real change (stats.changePoints) or none. */
+export function trendLabel(h: Habit | undefined): { text: string; dir: "up" | "down" | "flat" | "none" } {
+  if (!h || !enoughDays(h)) return { text: "Not enough days yet", dir: "none" };
+  if (h.last) {
+    const up = h.last.after > h.last.before;
+    return { text: `${up ? "Up" : "Down"} from ${fmtDuration(h.last.before * 60)} to ${fmtDuration(h.last.after * 60)} a day since ${dayLabel(h.last.day)}`, dir: up ? "up" : "down" };
   }
-  return { text: "Steady, no clear trend", dir: "flat" };
+  return { text: `Steady at about ${fmtDuration(h.level * 60)} a day`, dir: "flat" };
 }
 
 function consistency(cv: number | null): string {
@@ -72,6 +70,7 @@ function Insights() {
   const insights = useLoad(() => api.insights(WINDOW_DAYS), [version]);
   const windows = useLoad(() => api.windows(from, to), [version]);
   const profiles = useLoad(() => api.categoryProfile(WINDOW_DAYS), [version]);
+  const regularity = useLoad(() => api.sleepRegularity(WINDOW_DAYS), [version]);
   const r = report.data, ins = insights.data;
 
   return (
@@ -79,14 +78,15 @@ function Insights() {
       {(report.error || insights.error) && <p className="text-sm text-danger">{report.error ?? insights.error}</p>}
       {r && ins && (r.summary.total_seconds === 0 && ins.goals.length === 0
         ? <Card><Card.Content><EmptyNote>Track a few days of time and insights will appear here.</EmptyNote></Card.Content></Card>
-        : <Body r={r} ins={ins} from={from} to={to} windows={windows.data ?? []} profiles={profiles.data ?? []} />)}
+        : <Body r={r} ins={ins} from={from} to={to} windows={windows.data ?? []} profiles={profiles.data ?? []} regularity={regularity.data ?? []} />)}
     </>
   );
 }
 
-function Body({ r, ins, from, to, windows, profiles }: { r: Report; ins: InsightsData; from: Date; to: Date; windows: WindowReport[]; profiles: CategoryProfile[] }) {
+function Body({ r, ins, from, to, windows, profiles, regularity }: { r: Report; ins: InsightsData; from: Date; to: Date; windows: WindowReport[]; profiles: CategoryProfile[]; regularity: Regularity[] }) {
   const { categories } = useApp();
-  const obs = observations(r, ins);
+  const hs = useMemo(() => habits(ins.trends), [ins.trends]);
+  const obs = observations(r, ins, hs, regularity);
   const f = r.focus;
   return (
     <>
@@ -95,13 +95,13 @@ function Body({ r, ins, from, to, windows, profiles }: { r: Report; ins: Insight
       </Panel>
       {obs.length > 0 && <FindingTiles items={obs} />}
 
-      <NegativeSection n={r.negative} from={from} to={to} windowDays={WINDOW_DAYS} />
+      <NegativeSection n={r.negative} from={from} to={to} windowDays={WINDOW_DAYS} trackedFrom={trackedFrom(ins.trends)} />
 
       <WindowsSection reports={windows} />
 
-      <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set goals in Settings">
+      <Panel title="Weekly goals" aside="Shaded = where the week is likely to end, from your own recent days · set goals in Settings">
         {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give an activity a weekly goal in Settings to see pace and streaks.</EmptyNote> :
-          <div className="flex flex-col divide-y divide-separator">{ins.goals.map((g) => <GoalRow key={g.category_id} g={g} />)}</div>}
+          <div className="flex flex-col divide-y divide-separator">{ins.goals.map((g) => <GoalRow key={g.category_id} g={g} f={weekForecast(g, hs.get(g.category_id))} />)}</div>}
       </Panel>
 
       <Panel title="Focus" aside="How your time splits into sessions">
@@ -124,10 +124,10 @@ function Body({ r, ins, from, to, windows, profiles }: { r: Report; ins: Insight
         <Heatmap cells={r.heatmap.cells} weekdays={r.heatmap.weekdays} />
       </Panel>
 
-      <Panel title="Trends" aside="Daily minutes over completed days · line = 7-day average">
+      <Panel title="Trends" aside="Daily minutes over completed days · a change is only shown when it is unlikely to be chance">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {ins.trends.map((t) => {
-            const lbl = trendLabel(t);
+            const lbl = trendLabel(hs.get(t.category_id));
             const Icon = lbl.dir === "up" ? TrendingUp : lbl.dir === "down" ? TrendingDown : MoveRight;
             return (
               <div key={t.category_id ?? "none"} className="flex flex-col gap-2 rounded-2xl border border-border p-4">
@@ -159,21 +159,35 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-function GoalRow({ g }: { g: Goal }) {
-  const st = goalState(g);
-  const scale = Math.max(g.target_seconds, g.done_seconds) * 1.04;
+/** Where the week is likely to end, as a goal status. Falls back to pace without enough history. */
+function forecastState(g: Goal, f: Forecast | null): GoalState {
+  if (g.done_seconds >= g.target_seconds) return { cls: "good", label: "Done" };
+  if (!f || g.week_elapsed < MIN_ELAPSED) return goalState(g);
+  if (f.chance >= 0.8) return { cls: "good", label: "On track" };
+  if (f.chance >= 0.35) return { cls: "warn", label: "Could go either way" };
+  return { cls: "bad", label: "Unlikely this week" };
+}
+
+function GoalRow({ g, f }: { g: Goal; f: Forecast | null }) {
+  const st = forecastState(g, f);
+  const scale = Math.max(g.target_seconds, g.done_seconds, f?.high ?? 0) * 1.04;
+  const pc = (v: number) => `${(v / scale) * 100}%`;
   const Icon = st.cls === "good" ? CircleCheck : st.cls === "warn" ? CircleAlert : st.cls === "bad" ? CircleX : Clock;
+  const showF = f && g.done_seconds < g.target_seconds && g.week_elapsed >= MIN_ELAPSED;
   return (
     <div className="grid grid-cols-[150px_1fr_200px] items-center gap-5 py-3.5">
       <span className="flex items-center gap-2 font-medium"><Dot slot={g.color_slot} />{g.name}</span>
       <div>
         <div className="relative h-3 rounded-full bg-default" role="img" aria-label={`${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`}>
-          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(g.done_seconds / scale) * 100}%`, background: slotColor(g.color_slot) }} />
-          <div className="absolute -inset-y-1 w-0.5 rounded bg-foreground" style={{ left: `${(Math.min(g.expected_by_now_seconds, g.target_seconds) / scale) * 100}%` }} title="Even pace" />
-          <div className="absolute -inset-y-1 w-0.5 rounded bg-[var(--axis)]" style={{ left: `${(g.target_seconds / scale) * 100}%` }} title="Goal" />
+          {showF && <div className="absolute -inset-y-0.5 rounded-full" title="Likely range by Sunday"
+            style={{ left: pc(f!.low), width: `calc(${pc(f!.high - f!.low)} + 2px)`, background: `color-mix(in oklab, ${slotColor(g.color_slot)} 28%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${slotColor(g.color_slot)} 60%, transparent)` }} />}
+          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: pc(g.done_seconds), background: slotColor(g.color_slot) }} />
+          <div className="absolute -inset-y-1 w-0.5 rounded bg-[var(--axis)]" style={{ left: pc(g.target_seconds) }} title="Goal" />
         </div>
         <div className="mt-1.5 text-xs text-muted">
-          <span className="tnum font-medium text-foreground">{fmtDuration(g.done_seconds)}</span> of {fmtDuration(g.target_seconds)} · {g.week_elapsed >= MIN_ELAPSED ? <>on pace for ≈ {fmtDuration(g.projected_seconds)} by Sunday</> : <>{fmtDuration(g.target_seconds - g.done_seconds)} to go this week</>}
+          <span className="tnum font-medium text-foreground">{fmtDuration(g.done_seconds)}</span> of {fmtDuration(g.target_seconds)} · {showF
+            ? <>likely <span className="tnum font-medium text-foreground">{fmtDuration(f!.low)}–{fmtDuration(f!.high)}</span> by Sunday</>
+            : <>{fmtDuration(Math.max(0, g.target_seconds - g.done_seconds))} to go this week</>}
           {g.streak_weeks > 0 && <> · <Flame size={12} className="inline -translate-y-px" /> {g.streak_weeks}-week streak</>}
         </div>
       </div>
@@ -181,14 +195,14 @@ function GoalRow({ g }: { g: Goal }) {
         <Chip size="sm" variant="soft" color={st.cls === "good" ? "success" : st.cls === "warn" ? "warning" : st.cls === "bad" ? "danger" : "default"} className="gap-1">
           <Icon size={13} /><Chip.Label>{st.label}</Chip.Label>
         </Chip>
-        {(st.cls === "warn" || st.cls === "bad") && <span className="text-xs text-muted">{fmtDuration(Math.max(0, g.expected_by_now_seconds - g.done_seconds))} to catch up</span>}
+        {showF && <span className="tnum text-xs text-muted">{fmtPct(f!.chance)} chance of the goal</span>}
       </div>
     </div>
   );
 }
 
 /** Findings, most useful first. Each is only emitted when the numbers clearly support it. */
-export function observations(r: Report, ins: InsightsData): Finding[] {
+export function observations(r: Report, ins: InsightsData, hs: Map<number | null, Habit>, regularity: Regularity[]): Finding[] {
   const out: Finding[] = [];
   const cats = r.by_category;
   const nm = (n: string | null) => n ?? "No activity";
@@ -209,19 +223,42 @@ export function observations(r: Report, ins: InsightsData): Finding[] {
       label: `${nm(c.name)} compared with the ${WINDOW_DAYS} days before`, detail: `${fmtDuration(c.prev_seconds)} then, ${fmtDuration(c.seconds)} now.` });
   }
 
-  for (const g of ins.goals.filter((g) => goalState(g).cls === "bad")) {
-    out.push({ key: `goal-${g.category_id}`, tone: "bad", slot: g.color_slot, value: `${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`,
-      label: `${g.name} this week, behind pace`, detail: `An even pace would be ${fmtDuration(g.expected_by_now_seconds)} by now.`,
+  for (const g of ins.goals) {
+    const f = weekForecast(g, hs.get(g.category_id));
+    if (!f || g.done_seconds >= g.target_seconds || g.week_elapsed < MIN_ELAPSED || f.chance >= 0.5) continue;
+    out.push({ key: `goal-${g.category_id}`, tone: f.chance < 0.2 ? "bad" : "warn", slot: g.color_slot, value: fmtPct(f.chance),
+      label: `chance of reaching ${fmtDuration(g.target_seconds)} of ${g.name} this week`,
+      detail: `Likely ${fmtDuration(f.low)}–${fmtDuration(f.high)} by Sunday (${fmtDuration(g.done_seconds)} so far), from your last ${f.basis} days.`,
       meter: { value: g.done_seconds, max: g.target_seconds } });
   }
 
+  // sleep regularity and social jetlag
+  for (const x of regularity) {
+    if (x.sri != null && x.day_pairs >= 5) {
+      out.push({ key: `sri-${x.category_id}`, slot: x.color_slot, tone: x.sri >= 80 ? "good" : x.sri < 60 ? "warn" : undefined,
+        value: `${Math.round(x.sri)} / 100`, label: `${x.name} regularity`, meter: { value: Math.max(0, x.sri), max: 100 },
+        detail: `How often you're doing it (or not) at the same time as 24 hours earlier, from ${x.day_pairs} pairs of days. 100 means the same hours every day; around 80 or above is regular, under 60 is irregular.` });
+    }
+    const jl = x.social_jetlag_minutes;
+    if (jl != null && x.n_free >= 2 && x.n_work >= 3 && Math.abs(jl) >= 30) {
+      const at = (m: number) => fmtClockMinutes(720 + m);
+      const zones = Math.round(Math.abs(jl) / 60);
+      out.push({ key: `jetlag-${x.category_id}`, slot: x.color_slot, tone: Math.abs(jl) >= 60 ? "warn" : undefined,
+        value: `${fmtDuration(Math.abs(jl) * 60)} ${jl > 0 ? "later" : "earlier"}`, label: `${x.name} on Friday and Saturday nights`,
+        detail: `The middle of your ${x.name} is around ${at(x.mid_work!)} before work days and ${at(x.mid_free!)} on weekend nights` + (zones >= 1 ? `: like crossing ${zones} time zone${zones === 1 ? "" : "s"} every weekend ("social jetlag").` : ".") });
+    }
+  }
+
+  // real changes in level (stats.changePoints), most recent per activity
   for (const t of ins.trends) {
-    const l = trendLabel(t);
-    if (l.dir !== "up" && l.dir !== "down") continue;
-    const s = t.slope_min_per_day_per_week ?? 0;
-    out.push({ key: `trend-${t.category_id}`, slot: t.color_slot, value: `${s > 0 ? "↑" : "↓"} ${fmtDuration(Math.abs(s) * 60)}`,
-      label: `${nm(t.name)} a day, ${s > 0 ? "more" : "less"} every week`, detail: `Averaging ${fmtDuration(t.mean_min_per_day * 60)} a day over the last ${t.days} days.`,
-      spark: t.series.map((x) => x.minutes) });
+    const h = hs.get(t.category_id);
+    if (!h?.last) continue;
+    const up = h.last.after > h.last.before;
+    out.push({ key: `trend-${t.category_id}`, slot: t.color_slot, tone: undefined,
+      value: `${fmtDuration(h.last.before * 60)} → ${fmtDuration(h.last.after * 60)}`,
+      label: `${nm(t.name)} a day, ${up ? "up" : "down"} since ${dayLabel(h.last.day)}`,
+      detail: `A change this size would show up by chance about ${Math.max(1, Math.round(h.last.p * 100))} times in 100 (from ${h.minutes.length} days tracked).`,
+      spark: h.minutes, split: h.last.index });
   }
 
   // peak two-hour stretch across the week

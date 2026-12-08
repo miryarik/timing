@@ -50,3 +50,8 @@ body { @apply bg-background text-foreground antialiased; }
 .viz-tooltip .t-head { @apply mb-1 font-semibold; }
 .viz-tooltip .t-row { @apply flex items-center justify-between gap-3; }
 .viz-tooltip .t-row > span:first-child { @apply inline-flex items-center gap-1.5; }
+
+/* Header tabs: the selected background already shows where you are, and arrow keys
+   move the selection with focus, so HeroUI's focus ring only adds a stray outline
+   (it showed on Today at launch, when the tab gets focus in keyboard mode). */
+.tabs__tab:focus-visible, .tabs__tab[data-focus-visible=true] { box-shadow: none; }

@@ -547,3 +547,14 @@ pub async fn category_profile(db: State<'_, Db>, tz: String, days: i32) -> Res<V
         .await
         .map_err(db_err)
 }
+
+/// Sleep Regularity Index and social jetlag for activities with a "should happen" set time.
+#[tauri::command]
+pub async fn sleep_regularity(db: State<'_, Db>, tz: String, days: i32) -> Res<Value> {
+    sqlx::query_scalar("select analytics.sleep_regularity(analytics.resolve_tz($1), $2)")
+        .bind(tz)
+        .bind(days)
+        .fetch_one(db.pool()?)
+        .await
+        .map_err(db_err)
+}
