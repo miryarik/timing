@@ -21,7 +21,7 @@ export function nextSlot(categories: Category[]): Slot {
   return ([1, 2, 3, 4, 5, 6, 7, 8] as Slot[]).sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0))[0];
 }
 
-export default function Track() {
+export default function Today() {
   const { current, version } = useApp();
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [editing, setEditing] = useState<number | "new" | null>(null);
@@ -38,8 +38,9 @@ export default function Track() {
 
   return (
     <>
+      {current ? <RunningTimer entry={current} /> : <UpNext />}
+      <ActivityTiles />
       <QuickEntry />
-      {current && <RunningTimer entry={current} />}
       {recents.data && recents.data.length > 0 && <Recents items={recents.data} />}
 
       <Card>
@@ -57,7 +58,7 @@ export default function Track() {
               const end = new Date(Math.min(Date.now(), addDays(day, 1).getTime() - 60000));
               openNew(new Date(end.getTime() - 30 * 60000), end);
             }}>
-              <Plus size={14} /> Add entry
+              <Plus size={14} /> Log time I forgot
             </Button>
           </div>
         </Card.Header>
@@ -75,6 +76,81 @@ export default function Track() {
         </Card.Content>
       </Card>
     </>
+  );
+}
+
+// --- now / next ------------------------------------------------------------------
+
+/** When nothing is running: what the plan says to do now, or next. */
+function UpNext() {
+  const { version, act, categories, go } = useApp();
+  const now = useNow(60000);
+  const today = startOfDay(now);
+  const pva = useLoad(() => api.planVsActual(today, addDays(today, 2)), [today.getTime(), version]);
+  const blocks = (pva.data?.blocks ?? []).filter((b) => new Date(b.end) > now);
+  const cur = blocks.find((b) => new Date(b.start) <= now);
+  const next = blocks.find((b) => new Date(b.start) > now);
+  const b = cur ?? next;
+  const start = (categoryId: number) => act(() => api.startTimer({ description: "", categoryId, tags: [], flagged: false }));
+
+  let text: ReactNode, action: ReactNode = null;
+  if (!pva.data) return null;
+  if (b) {
+    const startsIn = (new Date(b.start).getTime() - now.getTime()) / 1000;
+    text = cur
+      ? <>Your plan says <strong>{b.name}</strong> now, until {fmtTime(b.end)}.</>
+      : <>Up next: <strong>{b.name}</strong> at {fmtTime(b.start)}{startsIn < 12 * 3600 && <span className="text-muted"> (in {fmtDuration(startsIn)})</span>}.</>;
+    action = <Button onPress={() => start(b.category_id)}><Play size={14} />Start {b.name}</Button>;
+  } else if (categories.length) {
+    text = <>Nothing running. Tap an activity below to start, or <button className="text-accent" onClick={() => go("plan")}>plan your week</button>.</>;
+  } else return null;
+
+  return (
+    <Card>
+      <Card.Content className="flex flex-row flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-lg">
+          {b && <Dot slot={b.color_slot} size={12} />}
+          <span>{text}</span>
+        </div>
+        {action}
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** One button per activity: tap to start it, tap the running one to stop. */
+function ActivityTiles() {
+  const { categories, current, act, version } = useApp();
+  const now = useNow(60000);
+  const today = startOfDay(now);
+  const entries = useLoad(() => api.listEntries(today, addDays(today, 1)), [today.getTime(), version]);
+  const active = categories.filter((c) => !c.archived);
+  if (!active.length) return null;
+  const totals = new Map<number, number>();
+  (entries.data ?? []).forEach((e) => {
+    if (e.category_id == null) return;
+    const c = clip(e, today, now);
+    totals.set(e.category_id, (totals.get(e.category_id) ?? 0) + Math.max(0, c.end - c.start) / 1000);
+  });
+
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Start an activity">
+      {active.map((c) => {
+        const running = current?.category_id === c.id;
+        return (
+          <button key={c.id} type="button" aria-pressed={running}
+            onClick={() => act(() => running ? api.stopTimer() : api.startTimer({ description: "", categoryId: c.id, tags: [], flagged: false }))}
+            className={`flex items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors ${running ? "border-2" : "border-border bg-surface hover:bg-default/50"}`}
+            style={running ? { borderColor: slotColor(c.color_slot), background: `color-mix(in oklab, ${slotColor(c.color_slot)} 16%, var(--surface))` } : undefined}>
+            {running ? <Square size={14} fill={slotColor(c.color_slot)} stroke={slotColor(c.color_slot)} /> : <Dot slot={c.color_slot} size={12} />}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{c.name}</span>
+              <span className="tnum text-xs text-muted">{running ? "running · tap to stop" : totals.get(c.id) ? `${fmtDuration(totals.get(c.id)!)} today` : "tap to start"}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -175,7 +251,7 @@ function QuickEntry() {
           <TextField aria-label="What are you working on?" value={text} onChange={(v) => { setText(v); setSel(0); }} fullWidth>
             <InputGroup fullWidth className="h-14 rounded-2xl text-base">
               <InputGroup.Prefix className="pl-2 text-muted">{isLog ? <Plus size={18} /> : <Play size={18} />}</InputGroup.Prefix>
-              <InputGroup.Input ref={inputRef} autoFocus onKeyDown={onKey} placeholder="What are you working on?" className="text-base" />
+              <InputGroup.Input ref={inputRef} autoFocus onKeyDown={onKey} placeholder="Or type it: what are you doing?" className="text-base" />
               <InputGroup.Suffix className="pr-1.5">
                 <Button size="md" variant="primary" isDisabled={!text.trim()} onPress={() => submit()} className="rounded-xl">
                   {isLog ? "Log" : "Start"}
@@ -197,11 +273,11 @@ function QuickEntry() {
         </div>
         {text.trim() ? <Preview p={parsed} plan={plan} onResolve={submit} /> : (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
-            <Hint k="@">category</Hint>
+            <Hint k="@">activity</Hint>
             <Hint k="#">tag</Hint>
             <Hint k="25m">log time just spent</Hint>
             <Hint k={getHour12() ? "9-10:30am" : "9:00-10:30"}>log a past block</Hint>
-            <Hint k="!">mark as negative</Hint>
+            <Hint k="!">time you want back</Hint>
             <Hint k="↵">start timer</Hint>
             <Hint k="/">focus here</Hint>
           </div>
@@ -226,9 +302,9 @@ function Preview({ p, plan, onResolve }: { p: Parsed; plan: OverlapPlan<Entry> |
       <Chip size="sm" color="accent" variant="soft"><Chip.Label>{action}</Chip.Label></Chip>
       <span className={p.description ? "" : "text-muted"}>{p.description || "no description"}</span>
       {p.category && <CategoryChip name={p.category.name} slot={p.category.color_slot} />}
-      {p.newCategory && <Chip size="sm" variant="tertiary"><Chip.Label>+ new category “{p.newCategory}”</Chip.Label></Chip>}
+      {p.newCategory && <Chip size="sm" variant="tertiary"><Chip.Label>+ new activity “{p.newCategory}”</Chip.Label></Chip>}
       <TagList tags={p.tags} />
-      {p.flagged && <NegChip label="Negative" />}
+      {p.flagged && <NegChip label="Want back" />}
       {plan && plan.conflicts.length > 0 && <OverlapFix plan={plan} onResolve={onResolve} />}
     </div>
   );
@@ -260,8 +336,8 @@ export function NegChip({ label }: { label: string }) {
 }
 
 function negLabel(reason: NegReason, seconds: number, total: number) {
-  if (reason === "over_limit") return `${fmtDuration(seconds)} over limit`;
-  return seconds < total - 60 ? `${fmtDuration(seconds)} negative` : "Negative";
+  if (reason === "over_limit") return `${fmtDuration(seconds)} over daily max`;
+  return seconds < total - 60 ? `${fmtDuration(seconds)} want back` : "Want back";
 }
 
 // --- timer --------------------------------------------------------------------
@@ -276,7 +352,7 @@ function RunningTimer({ entry }: { entry: Entry }) {
       <Card.Content className="flex flex-row items-center gap-6 pl-3" aria-live="polite">
         <div className="tnum text-5xl font-semibold tracking-tight">{fmtClock(secs)}</div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <span className="truncate text-lg font-medium">{entry.description || <span className="text-muted">Untitled</span>}</span>
+          <span className="truncate text-lg font-medium">{entry.description || entry.category_name || <span className="text-muted">Untitled</span>}</span>
           <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <CategoryChip name={entry.category_name} slot={entry.color_slot} />
             <TagList tags={entry.tags} />
@@ -329,7 +405,7 @@ function DayNegative({ spans }: { spans: NegSpan[] }) {
   const now = useNow(30000);
   const total = spans.reduce((s, x) => s + (Math.min(new Date(x.end).getTime(), now.getTime()) - new Date(x.start).getTime()) / 1000, 0);
   if (total < 60) return null;
-  return <span className="tnum inline-flex items-center gap-1 text-sm text-danger"><Flag size={13} />Negative <strong>{fmtDuration(total)}</strong></span>;
+  return <span className="tnum inline-flex items-center gap-1 text-sm text-danger"><Flag size={13} />Want back <strong>{fmtDuration(total)}</strong></span>;
 }
 
 /** 24-hour strip: each entry is a block at its position in the day. */
@@ -370,7 +446,7 @@ function DayStrip({ entries, day, spans, bands = [] }: { entries: Entry[]; day: 
                   setTip({ x: ev.clientX - r.left, y: 0, content: (
                     <>
                       <div className="t-head">{e.description || "Untitled"}</div>
-                      <div className="t-row"><span><Dot slot={e.color_slot} />{e.category_name ?? "Uncategorized"}</span><span>{fmtDuration((c.end - c.start) / 1000)}</span></div>
+                      <div className="t-row"><span><Dot slot={e.color_slot} />{e.category_name ?? "No activity"}</span><span>{fmtDuration((c.end - c.start) / 1000)}</span></div>
                       <div className="text-muted">{fmtTime(new Date(c.start))}–{e.ended_at ? fmtTime(new Date(c.end)) : "now"}</div>
                     </>
                   ) });
@@ -463,7 +539,7 @@ function EntryList({ entries, spans, day, editing, setEditing, onFillGap }: {
       <div key={e.id} className="group grid grid-cols-[150px_1fr_auto_72px_104px] items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-default/50">
         <span className="tnum text-xs whitespace-nowrap text-muted">{fmtTime(e.started_at)} – {e.ended_at ? fmtTime(e.ended_at) : "now"}</span>
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate">{e.description || <span className="text-muted">Untitled</span>}</span>
+          <span className="truncate">{e.description || <span className="text-muted">{e.category_name ?? "Untitled"}</span>}</span>
           <TagList tags={e.tags} />
           {negByEntry.has(e.id) && <NegChip label={negLabel(negByEntry.get(e.id)!.reason, negByEntry.get(e.id)!.seconds, secs)} />}
         </span>
@@ -531,13 +607,13 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
         <TextField value={description} onChange={setDescription} aria-label="Description">
           <Input autoFocus placeholder="Description" />
         </TextField>
-        <Select aria-label="Category" placeholder="Uncategorized"
+        <Select aria-label="Activity" placeholder="No activity"
           value={categoryId == null ? "none" : String(categoryId)}
           onChange={(k) => setCategoryId(k == null || k === "none" ? null : Number(k))}>
           <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
           <Select.Popover>
             <ListBox>
-              <ListBox.Item id="none" textValue="Uncategorized"><Dot slot={null} /> Uncategorized<ListBox.ItemIndicator /></ListBox.Item>
+              <ListBox.Item id="none" textValue="No activity"><Dot slot={null} /> No activity<ListBox.ItemIndicator /></ListBox.Item>
               {options.map((c) => (
                 <ListBox.Item key={c.id} id={String(c.id)} textValue={c.name}>
                   <Dot slot={c.color_slot} /> {c.name}<ListBox.ItemIndicator />
@@ -561,7 +637,7 @@ function EntryEditor({ initial, onDone }: { initial: EditInit; onDone: () => voi
           <Switch isSelected={flagged} onChange={setFlagged} size="sm">
             <Switch.Content>
               <Switch.Control><Switch.Thumb /></Switch.Control>
-              <Label className="inline-flex items-center gap-1 text-sm"><Flag size={12} />Negative time</Label>
+              <Label className="inline-flex items-center gap-1 text-sm"><Flag size={12} />Time I want back</Label>
             </Switch.Content>
           </Switch>
           <span className="text-xs text-muted">{running ? "Running — stop it to set an end time" : "Enter saves · Esc cancels"}</span>

@@ -1,26 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Tabs, Toast, Tooltip, toast, useTheme } from "@heroui/react";
 import { Moon, Square, Sun, Timer } from "lucide-react";
 import { api, errorText, type Category, type Entry } from "./api";
-import { AppCtx, Dot, useNow, type AppState } from "./shared";
+import { AppCtx, Dot, useNow, type AppState, type ViewKey } from "./shared";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { fmtClock, getHour12, setHour12 } from "./time";
-import Track from "./views/Track";
+import Today from "./views/Today";
 import Plan from "./views/Plan";
-import Breakdown from "./views/Breakdown";
 import Insights from "./views/Insights";
-import Categories from "./views/Categories";
+import Settings from "./views/Settings";
+import Setup from "./views/Setup";
 
-const VIEWS = [
-  { key: "track", label: "Track", el: Track },
+const VIEWS: { key: ViewKey; label: string; el: () => ReactNode }[] = [
+  { key: "today", label: "Today", el: Today },
   { key: "plan", label: "Plan", el: Plan },
-  { key: "breakdown", label: "Breakdown", el: Breakdown },
   { key: "insights", label: "Insights", el: Insights },
-  { key: "categories", label: "Categories", el: Categories },
-] as const;
-type ViewKey = (typeof VIEWS)[number]["key"];
+  { key: "settings", label: "Settings", el: Settings },
+];
 
 export default function App() {
-  const [view, setView] = useState<ViewKey>("track");
+  const [view, setView] = useState<ViewKey>("today");
+  const [setup, setSetup] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [current, setCurrent] = useState<Entry | null>(null);
   const [version, setVersion] = useState(0);
@@ -33,6 +34,7 @@ export default function App() {
       const [cats, cur] = await Promise.all([api.listCategories(), api.currentEntry()]);
       setCategories(cats);
       setCurrent(cur);
+      setLoaded(true);
       setVersion((v) => v + 1);
       setFatal(null);
     } catch (e) {
@@ -52,8 +54,10 @@ export default function App() {
   }, [refresh]);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // a brand-new user starts in the guided setup
+  useEffect(() => { if (loaded && categories.length === 0) setSetup(true); }, [loaded]);
 
-  // Ctrl/Cmd+1..5 switches tabs; refresh when the window regains focus.
+  // Ctrl/Cmd+1..4 switches tabs; refresh when the window regains focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key >= "1" && e.key <= String(VIEWS.length)) {
@@ -70,8 +74,9 @@ export default function App() {
   const View = VIEWS.find((v) => v.key === view)!.el;
 
   return (
-    <AppCtx.Provider value={{ categories, current, version, act, refresh, hour12 }}>
+    <AppCtx.Provider value={{ categories, current, version, act, refresh, hour12, go: setView, openSetup: () => setSetup(true) }}>
       <Toast.Provider placement="bottom end" />
+      {setup && <Setup onClose={() => setSetup(false)} />}
       <div className="flex h-full flex-col">
         <header className="sticky top-0 z-30 border-b border-separator bg-background/80 backdrop-blur-md">
           <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-6">
@@ -93,9 +98,10 @@ export default function App() {
               </Tabs.ListContainer>
             </Tabs>
             <div className="flex items-center justify-end gap-2">
-              {current && <TimerPill entry={current} onStop={() => act(api.stopTimer)} onOpen={() => setView("track")} />}
+              {current && <TimerPill entry={current} onStop={() => act(api.stopTimer)} onOpen={() => setView("today")} />}
               <ClockToggle hour12={hour12} onToggle={toggleClock} />
               <ThemeToggle />
+              <GitHubLink />
             </div>
           </div>
         </header>
@@ -164,6 +170,25 @@ function ThemeToggle() {
         </Button>
       </Tooltip.Trigger>
       <Tooltip.Content>{dark ? "Light mode" : "Dark mode"}</Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+const GITHUB = "https://github.com/miryarik";
+
+/** The author's GitHub, opened in the system browser. */
+function GitHubLink() {
+  return (
+    <Tooltip delay={400}>
+      <Tooltip.Trigger>
+        <Button isIconOnly size="sm" variant="ghost" aria-label="Made by miryarik on GitHub"
+          onPress={() => openUrl(GITHUB).catch(() => window.open(GITHUB, "_blank"))}>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden>
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+          </svg>
+        </Button>
+      </Tooltip.Trigger>
+      <Tooltip.Content>Made by miryarik · GitHub</Tooltip.Content>
     </Tooltip>
   );
 }

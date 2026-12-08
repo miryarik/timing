@@ -26,7 +26,16 @@ Migrations in `src-tauri/migrations/` run automatically at startup.
 
 ## Using it
 
-Type in the quick-entry bar on **Track** (press `/` to focus it):
+The first time you open the app, a **guided setup** asks what you spend time on (pick from a list or type your own), what you're aiming for (at least so much a week, at most so much a day, cut it out, or just track), and when you want to sleep. It then builds a weekly plan. You can run it again from **Settings**; it only adds activities and updates goals, and never touches logged time.
+
+The app uses plain words: *activities* are what you log time to (the database calls them categories), *goals* are weekly "at least" targets and daily "at most" limits, *set times* are time windows, and *time you want back* is negative time.
+
+**Today** is the home screen:
+- what's running, or what your plan says to do now or next, with a button to start it;
+- one tile per activity: tap to start it, tap the running one to stop;
+- the quick-entry bar, for typing instead (press `/` to focus it);
+- each set time touching the day as a ribbon: the set time is the framed track, what you did fills it in color, unlogged time is hatched, and chips say how late or early it started and ended;
+- the day's timeline and entries, with **Log time I forgot** and **Fill** for untracked gaps.
 
 | You type | What happens |
 |---|---|
@@ -34,21 +43,20 @@ Type in the quick-entry bar on **Track** (press `/` to focus it):
 | `standup @Meetings 15m` | logs 15 minutes ending now (before the running timer, if any) |
 | `lunch 12:30-13:15` | logs that block today (last night if it hasn't started yet) |
 | `sleep 2am-12pm`, `gym 6-7:30pm` | 12-hour times work too; a missing am/pm is inferred from the other end |
-| `read @reading` | an unknown `@word` creates the category |
-| `youtube @Social media 40m !` | a standalone `!` flags the entry as **negative time** |
+| `read @reading` | an unknown `@word` creates the activity |
+| `youtube @Social media 40m !` | a standalone `!` marks the entry as **time you want back** |
 
-If a block would overlap an existing entry, the preview says which one and offers to log only the free part or to shorten the other entry. `Tab` or `Enter` completes `@category`. Recent activities restart with one click. The day view shows untracked gaps, and **Fill** logs into a gap. `Ctrl+1…5` switch tabs; the sun/moon button toggles dark mode, and the **12h/24h** button switches every time in the app between AM/PM and 24-hour (it defaults to your system's setting). In 12-hour mode a bare `2-4` means the most recent 2–4, AM or PM.
+If a block would overlap an existing entry, the preview says which one and offers to log only the free part or to shorten the other entry. `Tab` or `Enter` completes `@activity`. Recent activities restart with one click. `Ctrl+1…4` switch tabs; the sun/moon button toggles dark mode, and the **12h/24h** button switches every time in the app between AM/PM and 24-hour (it defaults to your system's setting). In 12-hour mode a bare `2-4` means the most recent 2–4, AM or PM.
 
-Targets and limits in Categories take durations as you'd say them: `8h`, `1h 30m`, `90m`, `1:30`, or a bare number of hours. What you type is saved as is.
+Goals take durations as you'd say them: `8h`, `1h 30m`, `90m`, `1:30`, or a bare number of hours. What you type is saved as is.
 
 - **Plan**: your ideal week, how the real week compares, and suggested adjustments (see below).
-- **Breakdown**: totals, change vs. the previous period, time per category, day-by-day stacked bars (with a table view), top activities, tags.
-- **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.
-- **Categories**: name, color, weekly target, archive, and when the category counts as negative.
+- **Insights**: *Where time went* shows totals for any period, change vs. the previous period, time per activity, day-by-day stacked bars (with a table view), top activities and tags. *Patterns* covers the last 28 days: a 24-hour clock of your typical day (each hour filled with what you usually do then, set times around the outside); findings as tiles, one number each (click for the full sentence); weekly goals with an even-pace marker, end-of-week projection and streaks; focus (session length, deep-work share, switches); a weekday × hour heatmap; trends per activity; time you want back; and set times.
+- **Settings**: the guided setup; activities with color, weekly goal, archive, and when time on them is time you want back; and set times.
 
-### Time windows
+### Set times (time windows)
 
-In Categories → *Time windows*, give an activity a window when it **should happen** (Sleep 10 PM–7 AM) or **should not happen** (entertainment 12 AM–6 AM). A window can cross midnight and belongs to the day it starts on, so the Dec 7 sleep window is 10 PM Dec 7 to 7 AM Dec 8.
+In Settings → *Set times*, give an activity a window when it **should happen** (Sleep 10 PM–7 AM) or **should not happen** (entertainment 12 AM–6 AM). A window can cross midnight and belongs to the day it starts on, so the Dec 7 sleep window is 10 PM Dec 7 to 7 AM Dec 8.
 
 For each night, `analytics.windows` works out:
 - when the activity actually started and ended, compared with the window. A session counts toward the nearest window if it overlaps it or falls within a few hours of it.
@@ -58,7 +66,7 @@ For each night, `analytics.windows` works out:
 
 It then marks the night *kept*, *disrupted*, *missed* or, for windows where something should not happen, *broken*. Nights with nothing logged nearby are left out.
 
-Track shows the windows under the day's timeline, along with how last night went. Insights adds a night-by-night chart, median start and end times, what takes over the window, and patterns such as "on nights with Bigg Boss in the window, sleep started 2h later" once there are enough nights.
+Today shows set times under the day's timeline, along with how last night went. Insights → Patterns adds a night-by-night chart, median start and end times, what takes over the window, and patterns such as "on nights with Bigg Boss in the window, sleep started 2h later" once there are enough nights.
 
 ### Plan
 
@@ -68,32 +76,34 @@ Track shows the windows under the day's timeline, along with how last night went
 
 Click a block to change or delete it, or click an empty spot to add one. Blocks you add or edit yourself are kept when the plan is rebuilt.
 
-*Plan vs reality* (`analytics.plan_vs_actual`) compares each planned block with what was logged in it. A block is *kept* (80% or more spent on the planned activity), *partly* kept, *missed* (something else took it), or *not logged*. The page shows the share of the plan you followed, planned vs done per activity, day-by-day lanes (planned outlines over what you logged), the blocks that slipped most, and what sticking to the plan would have changed ("6h more study, 3h 20m less gaming").
+*Plan vs reality* (`analytics.plan_vs_actual`) compares each planned block, from the moment the block was made (an edited block starts over), with what was logged in it. A block is *kept* (80% or more spent on the planned activity), *partly* kept, *missed* (something else took it), or *not logged*. The page shows the share of the plan you followed, planned vs done per activity, day-by-day lanes (planned outlines over what you logged), the blocks that slipped most, and what sticking to the plan would have changed ("6h more study, 3h 20m less gaming").
 
-*Suggestions* (`src/advice.ts`) turn the last two weeks into concrete changes, biggest gain first:
+*Suggestions* (`src/advice.ts`, drawn by `src/views/AdviceCard.tsx`) turn the last two weeks into concrete changes, biggest gain first. Each card leads with a picture of the change (now vs goal on a time-of-day track, a night-by-night bedtime staircase, a bar against its daily max) and the gain as one number; the reasoning is under **Why?**.
 - move a late bedtime back gradually, 30 minutes a night, with a dated schedule;
 - wrap up whatever keeps running into a window, by 30 minutes before it opens;
 - stay out of *should not happen* windows, and keep to daily limits;
 - spread what's left of a weekly target over the remaining days, and suggest a reachable target when the current one would need more than 8 hours a day;
 - protect planned blocks that keep getting taken over.
 
-Each suggestion says what it's based on ("13 nights tracked") and labels how sure it is: *early guess* (under 3 nights or days), *some evidence*, or *clear pattern* (7 or more). Everything is computed locally; no data leaves your machine.
+Each suggestion says what it's based on ("13 nights tracked") and shows how sure it is on a three-dot meter: *early guess* (under 3 nights or days), *some evidence*, or *clear pattern* (7 or more). Everything is computed locally; no data leaves your machine.
 
-### Negative time
+### Time you want back (negative time)
 
 Some time you want less of. It counts as negative in three ways:
 
-1. **Over a daily limit.** Give a category a limit in Categories, for example Sleep at 8h/day. Time past the limit on a day is negative. A night's sleep counts toward the day it ends, so sleeping 02:00–12:00 is 2h over.
+1. **Over a daily limit.** Give an activity a daily max in Settings, for example Sleep at 8h/day. Time past the limit on a day is negative. A night's sleep counts toward the day it ends, so sleeping 02:00–12:00 is 2h over.
 2. **Always negative.** Every minute in the category counts, for example Social media.
 3. **Flagged.** End a quick entry with `!`, or use the *Negative time* switch in the entry editor. Flagged entries don't use up a category's limit.
 
-Track hatches negative stretches on the day strip and labels them on each entry. Breakdown shows the total. Insights → *Negative time* shows clean days and the clean streak, per-category reasons, day-by-day and hour-of-week charts, and patterns. A pattern is listed only when the data supports it:
+Today hatches these stretches on the day strip and labels them on each entry. Insights → *Where time went* shows the total. Insights → *Patterns* → *Time you want back* shows days without it and the streak, per-category reasons, day-by-day and hour-of-week charts, and patterns. A pattern is listed only when the data supports it:
 - the limit is overrun more when the activity starts later (correlation)
 - the activity that usually comes right before negative stretches
 - goal time lost on negative days
 - the worst weekday
 - the hours when it concentrates
 - the trend
+
+The GitHub button in the header opens the author's page in your browser (through Tauri's opener plugin, allowed only for that address).
 
 ## How the numbers are computed
 

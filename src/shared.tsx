@@ -13,7 +13,7 @@ export function CategoryChip({ name, slot }: { name: string | null; slot: Slot |
   return (
     <Chip size="sm" variant="secondary" className="gap-1.5">
       <Dot slot={slot} size={8} />
-      <Chip.Label>{name ?? "Uncategorized"}</Chip.Label>
+      <Chip.Label>{name ?? "No activity"}</Chip.Label>
     </Chip>
   );
 }
@@ -74,7 +74,12 @@ export interface AppState {
   refresh: () => Promise<void>;
   /** 12-hour (AM/PM) clock instead of 24-hour */
   hour12: boolean;
+  /** switch tab */
+  go: (view: ViewKey) => void;
+  /** open the guided setup */
+  openSetup: () => void;
 }
+export type ViewKey = "today" | "plan" | "insights" | "settings";
 
 export const AppCtx = createContext<AppState>(null as never);
 export const useApp = () => useContext(AppCtx);

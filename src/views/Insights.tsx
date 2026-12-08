@@ -1,11 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import Breakdown, { Segmented } from "./Breakdown";
 import { Card, Chip } from "@heroui/react";
 import { CircleAlert, CircleCheck, CircleX, Clock, Flame, MoveRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
-import { api, type Goal, type Insights as InsightsData, type Report, type Trend, type WindowReport } from "../api";
+import { api, type CategoryProfile, type Goal, type Insights as InsightsData, type Report, type Slot, type Trend, type WindowReport } from "../api";
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
-import { addDays, fmtDuration, fmtHour, fmtPct, startOfDay } from "../time";
-import NegativeSection, { negativePatterns } from "./NegativeSection";
+import { addDays, fmtDuration, fmtHour, fmtPct, startOfDay, weekly } from "../time";
+import NegativeSection from "./NegativeSection";
+import { DayClock, FindingTiles, type Finding } from "./Patterns";
 import { WindowsSection } from "./Windows";
 
 const WINDOW_DAYS = 28;
@@ -20,7 +22,7 @@ export function trendLabel(t: Trend): { text: string; dir: "up" | "down" | "flat
   if (t.slope_min_per_day_per_week == null || t.r2 == null || t.active_days < 4) return { text: "Not enough data", dir: "none" };
   if (t.r2 >= MIN_R2 && Math.abs(t.slope_min_per_day_per_week) >= MIN_SLOPE) {
     const s = t.slope_min_per_day_per_week;
-    return { text: `${s > 0 ? "Rising" : "Falling"}: ${s > 0 ? "+" : "−"}${Math.abs(s).toFixed(1)} min/day each week`, dir: s > 0 ? "up" : "down" };
+    return { text: `${s > 0 ? "Rising" : "Falling"}: ${weekly(s)}`, dir: s > 0 ? "up" : "down" };
   }
   return { text: "Steady, no clear trend", dir: "flat" };
 }
@@ -48,50 +50,57 @@ export function goalState(g: Goal): GoalState {
   return { cls: "bad", label: "Far behind" };
 }
 
-export default function Insights() {
+type Tab = "time" | "patterns";
+export default function InsightsPage() {
+  const [tab, setTab] = useState<Tab>("time");
+  return (
+    <>
+      <PageHeader title="Insights" subtitle={tab === "time" ? "Totals for any period" : `Patterns from the last ${WINDOW_DAYS} days`}>
+        <Segmented label="Show" size="md" value={tab} onChange={setTab}
+          options={[{ key: "time", label: "Where time went" }, { key: "patterns", label: "Patterns" }]} />
+      </PageHeader>
+      {tab === "time" ? <Breakdown /> : <Insights />}
+    </>
+  );
+}
+
+function Insights() {
   const { version } = useApp();
   const to = useMemo(() => addDays(startOfDay(new Date()), 1), []);
   const from = useMemo(() => addDays(to, -WINDOW_DAYS), [to]);
   const report = useLoad(() => api.report(from, to), [version]);
   const insights = useLoad(() => api.insights(WINDOW_DAYS), [version]);
   const windows = useLoad(() => api.windows(from, to), [version]);
+  const profiles = useLoad(() => api.categoryProfile(WINDOW_DAYS), [version]);
   const r = report.data, ins = insights.data;
 
   return (
     <>
-      <PageHeader title="Insights" subtitle={`Last ${WINDOW_DAYS} days, compared with the ${WINDOW_DAYS} before`} />
       {(report.error || insights.error) && <p className="text-sm text-danger">{report.error ?? insights.error}</p>}
       {r && ins && (r.summary.total_seconds === 0 && ins.goals.length === 0
         ? <Card><Card.Content><EmptyNote>Track a few days of time and insights will appear here.</EmptyNote></Card.Content></Card>
-        : <Body r={r} ins={ins} from={from} to={to} windows={windows.data ?? []} />)}
+        : <Body r={r} ins={ins} from={from} to={to} windows={windows.data ?? []} profiles={profiles.data ?? []} />)}
     </>
   );
 }
 
-function Body({ r, ins, from, to, windows }: { r: Report; ins: InsightsData; from: Date; to: Date; windows: WindowReport[] }) {
+function Body({ r, ins, from, to, windows, profiles }: { r: Report; ins: InsightsData; from: Date; to: Date; windows: WindowReport[]; profiles: CategoryProfile[] }) {
+  const { categories } = useApp();
   const obs = observations(r, ins);
   const f = r.focus;
   return (
     <>
-      {obs.length > 0 && (
-        <Panel title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-accent" />What stands out</span>}>
-          <ul className="flex flex-col gap-2.5">
-            {obs.map((o, i) => (
-              <li key={i} className="flex gap-3 text-sm leading-relaxed">
-                <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
-                <span>{o}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+      <Panel title={<span className="inline-flex items-center gap-2"><Sparkles size={16} className="text-accent" />Your typical day</span>}>
+        <DayClock profiles={profiles} categories={categories} windows={windows} days={Math.max(1, r.summary.active_days)} />
+      </Panel>
+      {obs.length > 0 && <FindingTiles items={obs} />}
 
       <NegativeSection n={r.negative} from={from} to={to} windowDays={WINDOW_DAYS} />
 
       <WindowsSection reports={windows} />
 
-      <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set targets in Categories">
-        {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give a category a weekly target to see pace and streaks.</EmptyNote> :
+      <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set goals in Settings">
+        {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give an activity a weekly goal in Settings to see pace and streaks.</EmptyNote> :
           <div className="flex flex-col divide-y divide-separator">{ins.goals.map((g) => <GoalRow key={g.category_id} g={g} />)}</div>}
       </Panel>
 
@@ -100,7 +109,7 @@ function Body({ r, ins, from, to, windows }: { r: Report; ins: InsightsData; fro
           <Stat label="Median session" value={f.median_session_seconds != null ? fmtDuration(f.median_session_seconds) : "–"} sub={f.p90_session_seconds != null ? `90% under ${fmtDuration(f.p90_session_seconds)}` : ""} />
           <Stat label="Deep work" value={fmtPct(f.deep_share)} sub={`in sessions of ${f.deep_minutes}m+`} />
           <Stat label="Fragmented" value={fmtPct(f.fragmented_share)} sub={`in sessions under ${f.short_minutes}m`} />
-          <Stat label="Switches / day" value={f.avg_switches_per_day != null ? f.avg_switches_per_day.toFixed(1) : "–"} sub="category changes" />
+          <Stat label="Switches / day" value={f.avg_switches_per_day != null ? f.avg_switches_per_day.toFixed(1) : "–"} sub="activity changes" />
           <Stat label="Day coverage" value={fmtPct(f.coverage)} sub={f.avg_day_span_seconds != null ? `of a ${fmtDuration(f.avg_day_span_seconds)} average span` : ""} />
         </div>
         <div>
@@ -123,8 +132,8 @@ function Body({ r, ins, from, to, windows }: { r: Report; ins: InsightsData; fro
             return (
               <div key={t.category_id ?? "none"} className="flex flex-col gap-2 rounded-2xl border border-border p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 font-medium"><Dot slot={t.color_slot} />{t.name ?? "Uncategorized"}</span>
-                  <span className="tnum text-sm text-muted">{Math.round(t.mean_min_per_day)} min/day</span>
+                  <span className="flex items-center gap-2 font-medium"><Dot slot={t.color_slot} />{t.name ?? "No activity"}</span>
+                  <span className="tnum text-sm text-muted">{fmtDuration(t.mean_min_per_day * 60)} a day</span>
                 </div>
                 <span className={`inline-flex items-center gap-1.5 text-xs ${lbl.dir === "up" || lbl.dir === "down" ? "font-medium text-foreground" : "text-muted"}`}>
                   <Icon size={14} />{lbl.text}
@@ -161,7 +170,7 @@ function GoalRow({ g }: { g: Goal }) {
         <div className="relative h-3 rounded-full bg-default" role="img" aria-label={`${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`}>
           <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(g.done_seconds / scale) * 100}%`, background: slotColor(g.color_slot) }} />
           <div className="absolute -inset-y-1 w-0.5 rounded bg-foreground" style={{ left: `${(Math.min(g.expected_by_now_seconds, g.target_seconds) / scale) * 100}%` }} title="Even pace" />
-          <div className="absolute -inset-y-1 w-0.5 rounded bg-[var(--axis)]" style={{ left: `${(g.target_seconds / scale) * 100}%` }} title="Target" />
+          <div className="absolute -inset-y-1 w-0.5 rounded bg-[var(--axis)]" style={{ left: `${(g.target_seconds / scale) * 100}%` }} title="Goal" />
         </div>
         <div className="mt-1.5 text-xs text-muted">
           <span className="tnum font-medium text-foreground">{fmtDuration(g.done_seconds)}</span> of {fmtDuration(g.target_seconds)} · {g.week_elapsed >= MIN_ELAPSED ? <>on pace for ≈ {fmtDuration(g.projected_seconds)} by Sunday</> : <>{fmtDuration(g.target_seconds - g.done_seconds)} to go this week</>}
@@ -178,15 +187,17 @@ function GoalRow({ g }: { g: Goal }) {
   );
 }
 
-/** Plain-language findings, most useful first. Each is only emitted when the numbers clearly support it. */
-export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
+/** Findings, most useful first. Each is only emitted when the numbers clearly support it. */
+export function observations(r: Report, ins: InsightsData): Finding[] {
+  const out: Finding[] = [];
   const cats = r.by_category;
-  const name = (n: string | null) => <strong>{n ?? "Uncategorized"}</strong>;
+  const nm = (n: string | null) => n ?? "No activity";
+  const slotOf = (id: number | null, slot: Slot | null) => (id == null ? null : slot);
 
   const top = cats[0];
   if (top && top.share >= 0.2) {
-    out.push(<>{name(top.name)} took {fmtPct(top.share)} of your tracked time ({fmtDuration(top.seconds / WINDOW_DAYS)} a day on average).</>);
+    out.push({ key: "top", slot: slotOf(top.category_id, top.color_slot), value: fmtPct(top.share), label: `of your tracked time went to ${nm(top.name)}`,
+      detail: `${fmtDuration(top.seconds / WINDOW_DAYS)} a day on average.`, meter: { value: top.share, max: 1 } });
   }
 
   // biggest absolute shift vs the previous window (at least an hour, and 20%)
@@ -194,20 +205,26 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
     .filter(({ c, d }) => Math.abs(d) >= 3600 && Math.abs(d) >= 0.2 * Math.max(c.prev_seconds, 1))
     .sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   for (const { c, d } of shifts.slice(0, 2)) {
-    out.push(<>{name(c.name)}: {fmtDuration(Math.abs(d))} {d > 0 ? "more" : "less"} than the {WINDOW_DAYS} days before ({fmtDuration(c.prev_seconds)} → {fmtDuration(c.seconds)}).</>);
+    out.push({ key: `shift-${c.category_id}`, slot: slotOf(c.category_id, c.color_slot), value: `${d > 0 ? "+" : "−"}${fmtDuration(Math.abs(d))}`,
+      label: `${nm(c.name)} compared with the ${WINDOW_DAYS} days before`, detail: `${fmtDuration(c.prev_seconds)} then, ${fmtDuration(c.seconds)} now.` });
   }
 
-  const behind = ins.goals.filter((g) => goalState(g).cls === "bad");
-  for (const g of behind) {
-    out.push(<>{name(g.name)} is behind this week: {fmtDuration(g.done_seconds)} done, an even pace would be {fmtDuration(g.expected_by_now_seconds)} by now.</>);
+  for (const g of ins.goals.filter((g) => goalState(g).cls === "bad")) {
+    out.push({ key: `goal-${g.category_id}`, tone: "bad", slot: g.color_slot, value: `${fmtDuration(g.done_seconds)} of ${fmtDuration(g.target_seconds)}`,
+      label: `${g.name} this week, behind pace`, detail: `An even pace would be ${fmtDuration(g.expected_by_now_seconds)} by now.`,
+      meter: { value: g.done_seconds, max: g.target_seconds } });
   }
 
   for (const t of ins.trends) {
     const l = trendLabel(t);
-    if (l.dir === "up" || l.dir === "down") out.push(<>{name(t.name)} is {l.dir === "up" ? "rising" : "falling"} steadily ({Math.abs(t.slope_min_per_day_per_week ?? 0).toFixed(1)} min/day per week).</>);
+    if (l.dir !== "up" && l.dir !== "down") continue;
+    const s = t.slope_min_per_day_per_week ?? 0;
+    out.push({ key: `trend-${t.category_id}`, slot: t.color_slot, value: `${s > 0 ? "↑" : "↓"} ${fmtDuration(Math.abs(s) * 60)}`,
+      label: `${nm(t.name)} a day, ${s > 0 ? "more" : "less"} every week`, detail: `Averaging ${fmtDuration(t.mean_min_per_day * 60)} a day over the last ${t.days} days.`,
+      spark: t.series.map((x) => x.minutes) });
   }
 
-  // peak two-hour window across the week
+  // peak two-hour stretch across the week
   const byHour = new Array(24).fill(0);
   r.heatmap.cells.forEach((c) => (byHour[c.hour] += c.seconds));
   const total = byHour.reduce((a, b) => a + b, 0);
@@ -217,29 +234,27 @@ export function observations(r: Report, ins: InsightsData): React.ReactNode[] {
     const byDow = new Array(8).fill(0);
     r.heatmap.cells.forEach((c) => (byDow[c.dow] += c.seconds / Math.max(1, r.heatmap.weekdays[c.dow] ?? 1)));
     const bestDow = byDow.indexOf(Math.max(...byDow.slice(1)));
-    const share = (byHour[best] + byHour[best + 1]) / total;
-    out.push(<>Your busiest stretch is {fmtHour(best)}–{fmtHour(best + 2)} ({fmtPct(share)} of tracked time); {DOW[bestDow - 1]} is your fullest day.</>);
+    out.push({ key: "busiest", value: `${fmtHour(best)}–${fmtHour(best + 2)}`, label: "your busiest hours",
+      detail: `${fmtPct((byHour[best] + byHour[best + 1]) / total)} of tracked time falls here. ${DOW[bestDow - 1]} is your fullest day.`, spark: byHour });
   }
 
   const f = r.focus;
   if (f.fragmented_share != null && f.fragmented_share >= 0.2) {
-    out.push(<>{fmtPct(f.fragmented_share)} of your time is in sessions under {f.short_minutes} minutes. Batching small tasks could free up longer blocks.</>);
+    out.push({ key: "frag", tone: "warn", value: fmtPct(f.fragmented_share), label: `of your time is in short bursts (under ${f.short_minutes} min)`,
+      detail: "Batching small tasks could free up longer blocks.", meter: { value: f.fragmented_share, max: 1 } });
   } else if (f.deep_share != null && f.deep_share >= 0.5) {
-    out.push(<>{fmtPct(f.deep_share)} of your time is in sessions of {f.deep_minutes}+ minutes. Most of your work happens in long blocks.</>);
+    out.push({ key: "deep", tone: "good", value: fmtPct(f.deep_share), label: `of your time is in long stretches (${f.deep_minutes} min or more)`, meter: { value: f.deep_share, max: 1 } });
   }
   if (f.coverage != null && f.coverage < 0.7 && f.avg_day_span_seconds) {
-    out.push(<>Only {fmtPct(f.coverage)} of your average day (first to last entry) is tracked. The <strong>Fill</strong> buttons on the Track tab help close the gaps.</>);
+    out.push({ key: "coverage", tone: "warn", value: fmtPct(f.coverage), label: "of your day is logged",
+      detail: "Counting from your first to your last entry. The Fill buttons on Today help close the gaps.", meter: { value: f.coverage, max: 1 } });
   }
-  // negative time: the headline and its strongest pattern
+
   const n = r.negative;
   if (n.total_seconds > 0) {
     const ch = n.change_pct;
-    out.push(<>
-      Negative time came to <strong>{fmtDuration(n.total_seconds)}</strong> ({fmtPct(n.total_seconds / Math.max(1, n.tracked_seconds))} of tracked time)
-      {ch != null && Math.abs(ch) >= 10 ? <>, {ch > 0 ? "up" : "down"} {Math.abs(ch)}% on the {WINDOW_DAYS} days before</> : null}.
-    </>);
-    const top = negativePatterns(n)[0];
-    if (top) out.push(top);
+    out.push({ key: "neg", tone: "bad", value: fmtDuration(n.total_seconds), label: "of time you want back",
+      detail: `${fmtPct(n.total_seconds / Math.max(1, n.tracked_seconds))} of tracked time${ch != null && Math.abs(ch) >= 10 ? `, ${ch > 0 ? "up" : "down"} ${Math.abs(ch)}% on the ${WINDOW_DAYS} days before` : ""}.` });
   }
   return out;
 }

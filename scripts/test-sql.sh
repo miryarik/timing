@@ -223,9 +223,9 @@ begin
   select id into bed from category where name = 'Bed';
   select id into work from category where name = 'Work';
   select id into gym from category where name = 'Gym';
-  insert into plan_block (category_id, dow, start_time, end_time) values
-    (work, extract(isodow from d), '09:00', '11:00'),
-    (bed, extract(isodow from d), '23:00', '07:00');
+  insert into plan_block (category_id, dow, start_time, end_time, created_at) values
+    (work, extract(isodow from d), '09:00', '11:00', '2026-01-01'),
+    (bed, extract(isodow from d), '23:00', '07:00', '2026-01-01');
   insert into entry (category_id, started_at, ended_at) values
     (work, '2026-06-10 09:30 Europe/Berlin', '2026-06-10 10:30 Europe/Berlin'),
     (gym,  '2026-06-10 10:30 Europe/Berlin', '2026-06-10 11:00 Europe/Berlin'),
@@ -244,6 +244,16 @@ begin
   assert (c->>'planned_seconds')::numeric = 7200 and (c->>'actual_seconds')::numeric = 3600
          and (c->>'kept_seconds')::numeric = 3600, 'by category: ' || c;
   assert round((j->>'kept_share')::numeric, 3) = round((3600 + 28800) / (7200 + 28800.0), 3), 'kept share: ' || (j->>'kept_share');
+
+  -- a plan only counts from when the block was made: created at 10:00, the work block
+  -- counts 10:00-11:00 (30 min kept), and a block made the next day doesn't count at all
+  update plan_block set created_at = '2026-06-10 10:00 Europe/Berlin' where category_id = work;
+  update plan_block set created_at = '2026-06-11 12:00 Europe/Berlin' where category_id = bed;
+  j := analytics.plan_vs_actual('2026-06-10 00:00 Europe/Berlin', '2026-06-12 00:00 Europe/Berlin', tz);
+  assert json_array_length(j->'blocks') = 1, 'blocks before creation are left out: ' || (j->'blocks');
+  b := j->'blocks'->0;
+  assert (b->>'length_seconds')::numeric = 3600 and (b->>'kept_seconds')::numeric = 1800 and b->>'status' = 'partial',
+         'block created mid-way counts from then: ' || b;
 end $$;
 SQL
 

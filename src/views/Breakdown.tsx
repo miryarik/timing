@@ -3,7 +3,7 @@ import { Card, Table, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { ArrowDownRight, ArrowUpRight, BarChart3, Minus, Table2 } from "lucide-react";
 import { api, type CategoryRow, type Report } from "../api";
 import { Legend, StackedDays, type Series } from "../charts/charts";
-import { CategoryChip, Dot, EmptyNote, PageHeader, Panel, useApp, useLoad } from "../shared";
+import { CategoryChip, Dot, EmptyNote, Panel, useApp, useLoad } from "../shared";
 import { RANGE_KEYS, daysIn, fmtDuration, fmtHours, fmtPct, makeRange, type RangeKey } from "../time";
 
 const OTHER = "other";
@@ -18,7 +18,7 @@ export function seriesFor(rows: CategoryRow[]): { series: Series[]; map: (id: nu
   // Stack and legend follow palette slot order, so neighbouring colors are the
   // pairs the palette was validated for (CVD-safe), not whatever ranks next.
   const series: Series[] = kept
-    .map((r) => ({ key: keyOf(r.category_id), name: r.name ?? "Uncategorized", slot: r.category_id == null ? null : r.color_slot }))
+    .map((r) => ({ key: keyOf(r.category_id), name: r.name ?? "No activity", slot: r.category_id == null ? null : r.color_slot }))
     .sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
   if (fold) series.push({ key: OTHER, name: `Other (${sorted.length - 7})`, slot: null });
   return { series, map: (id) => (keptKeys.has(keyOf(id)) ? keyOf(id) : OTHER) };
@@ -43,9 +43,9 @@ export default function Breakdown() {
 
   return (
     <>
-      <PageHeader title="Breakdown" subtitle="Where your time went, compared with the period before">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <Segmented label="Range" value={rangeKey} onChange={setRangeKey} options={RANGE_KEYS.map((k) => ({ key: k, label: makeRange(k).label }))} />
-      </PageHeader>
+      </div>
       {error && <p className="text-sm text-danger">{error}</p>}
       {data && (data.summary.total_seconds === 0
         ? <Card><Card.Content><EmptyNote>Nothing tracked in this range yet.</EmptyNote></Card.Content></Card>
@@ -98,7 +98,7 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
         <Kpi label="Tracked" value={fmtDuration(s.total_seconds)} sub={<><Delta pct={s.change_pct} /> vs {fmtDuration(s.prev_total_seconds)} before</>} />
         <Kpi label="Per day" value={fmtDuration(s.avg_per_day)} sub={`${fmtDuration(s.avg_per_active_day)} on days you tracked`} />
         <Kpi label="Active days" value={<>{s.active_days}<span className="text-lg text-muted"> / {s.days_in_range}</span></>} sub={`${s.prev_active_days} in the period before`} />
-        <Kpi label="Negative time" value={<span className={data.negative.total_seconds > 0 ? "text-danger" : ""}>{fmtDuration(data.negative.total_seconds)}</span>}
+        <Kpi label="Time you want back" value={<span className={data.negative.total_seconds > 0 ? "text-danger" : ""}>{fmtDuration(data.negative.total_seconds)}</span>}
           sub={data.negative.total_seconds > 0
             ? <>{fmtPct(data.negative.total_seconds / Math.max(1, s.total_seconds))} of tracked · <Delta pct={data.negative.change_pct} /></>
             : "none in this range"} />
@@ -109,7 +109,7 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
         <div className="flex flex-col gap-3">
           {data.by_category.map((c) => (
             <div key={keyOf(c.category_id)} className="grid grid-cols-[160px_1fr_auto] items-center gap-4">
-              <span className="flex min-w-0 items-center gap-2 text-sm"><Dot slot={c.category_id == null ? null : c.color_slot} /><span className="truncate">{c.name ?? "Uncategorized"}</span></span>
+              <span className="flex min-w-0 items-center gap-2 text-sm"><Dot slot={c.category_id == null ? null : c.color_slot} /><span className="truncate">{c.name ?? "No activity"}</span></span>
               <div className="h-3">
                 <div className="h-full min-w-0.5 rounded-r-[4px]" style={{ width: `${(c.seconds / maxCat) * 100}%`, background: `var(--s${c.category_id == null ? 0 : c.color_slot})` }} />
               </div>
@@ -131,7 +131,7 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
           {mode === "table" ? (
             <Table variant="secondary">
               <Table.ScrollContainer>
-                <Table.Content aria-label="Hours per day by category">
+                <Table.Content aria-label="Hours per day by activity">
                   <Table.Header>
                     <Table.Column isRowHeader>Day</Table.Column>
                     {series.map((x) => <Table.Column key={x.key} className="text-right">{x.name}</Table.Column>)}
@@ -167,8 +167,8 @@ function Body({ data, from, to, label, multiDay }: { data: Report; from: Date; t
             <Table.ScrollContainer>
               <Table.Content aria-label="Top activities">
                 <Table.Header>
-                  <Table.Column isRowHeader>Activity</Table.Column>
-                  <Table.Column>Category</Table.Column>
+                  <Table.Column isRowHeader>What you did</Table.Column>
+                  <Table.Column>Activity</Table.Column>
                   <Table.Column className="text-right">Sessions</Table.Column>
                   <Table.Column className="text-right">Time</Table.Column>
                 </Table.Header>

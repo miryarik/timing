@@ -8,7 +8,8 @@ import { Button, Chip, ListBox, Modal, Select, TimeField, ToggleButton, ToggleBu
 import { Time } from "@internationalized/date";
 import { CalendarRange, Lightbulb, Plus, Trash2, Wand2 } from "lucide-react";
 import { api, type BlockStatus, type Category, type Entry, type PlanBlock, type PlanOccurrence, type PlanVsActual } from "../api";
-import { buildAdvice, type Advice, type Confidence } from "../advice";
+import { buildAdvice } from "../advice";
+import AdviceCard from "./AdviceCard";
 import { suggestPlan, type PlanSuggestion } from "../plan";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
 import { addDays, fmtClockMinutes, fmtDuration, fmtHourShort, fmtPct, fmtTime, makeRange, startOfDay, toHHMM, toMinutes } from "../time";
@@ -59,12 +60,12 @@ function GetStarted({ categories }: { categories: Category[] }) {
       </p>
       {ready
         ? <p className="text-sm leading-relaxed text-muted">
-            Use <strong className="text-foreground">Build my plan from goals</strong> below. It uses your weekly targets
+            Use <strong className="text-foreground">Build my plan from goals</strong> below. It uses your weekly goals
             {targets.length > 0 && <> ({targets.map((c) => `${c.name} ${fmtDuration(c.weekly_target_minutes! * 60)}`).join(", ")})</>} and
             time windows, and puts sessions at the hours you already tend to do them. You can move or delete any block afterwards.
           </p>
         : <p className="text-sm leading-relaxed text-muted">
-            First tell the app what you're aiming for: in <strong className="text-foreground">Categories</strong>, give an activity a
+            First tell the app what you're aiming for: in <strong className="text-foreground">Settings</strong>, run the guided setup, or give an activity a
             weekly target (e.g. Study 20h) or a time window (e.g. Sleep 10 PM–7 AM). Or add blocks to the week below by hand.
           </p>}
     </Panel>
@@ -72,12 +73,6 @@ function GetStarted({ categories }: { categories: Category[] }) {
 }
 
 // --- suggestions -----------------------------------------------------------------------------
-
-const CONF: Record<Confidence, { label: string; color: "default" | "accent" | "success" }> = {
-  early: { label: "Early guess", color: "default" },
-  some: { label: "Some evidence", color: "accent" },
-  solid: { label: "Clear pattern", color: "success" },
-};
 
 function Suggestions() {
   const { version } = useApp();
@@ -107,28 +102,6 @@ function Suggestions() {
         </Button>
       )}
     </Panel>
-  );
-}
-
-function AdviceCard({ a }: { a: Advice }) {
-  const c = CONF[a.confidence];
-  return (
-    <div className="flex flex-col gap-2 rounded-2xl border border-border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="font-semibold">{a.title}</h3>
-        <Chip size="sm" variant="soft" color={c.color}><Chip.Label>{c.label}</Chip.Label></Chip>
-      </div>
-      <p className="text-sm leading-relaxed text-muted">{a.why}</p>
-      {a.impact && <p className="text-sm leading-relaxed"><strong>What you'd gain:</strong> {a.impact}</p>}
-      {a.steps && (
-        <ol className="flex flex-col gap-1 rounded-xl bg-surface-secondary p-3 text-sm">
-          {(a.steps.length > 5 ? [...a.steps.slice(0, 3), { when: "…", what: "" }, a.steps[a.steps.length - 1]] : a.steps).map((s, i) => (
-            <li key={i} className="flex justify-between gap-4"><span className="text-muted">{s.when}</span><span className="tnum">{s.what}</span></li>
-          ))}
-        </ol>
-      )}
-      <span className="text-xs text-muted">{a.basis}</span>
-    </div>
   );
 }
 
@@ -164,13 +137,14 @@ function RealityBody({ p, entries, from, to, lanes }: { p: PlanVsActual; entries
   const past = p.blocks.filter((b) => b.status !== "upcoming" && b.status !== "in_progress");
   const count = (s: BlockStatus) => past.filter((b) => b.status === s).length;
   const planned = p.by_category.filter((c) => c.planned_total_seconds > 0);
+  const started = planned.filter((c) => c.planned_seconds > 0 || c.actual_seconds > 0);
   const upcoming = p.blocks.filter((b) => b.status === "upcoming");
 
   // what following the plan would have changed: per activity, the planned time it didn't
   // get, minus the time it spent inside other activities' blocks
   const net = new Map<string, { name: string; s: number }>();
   const bump = (id: number | null, name: string | null, d: number) => {
-    const k = String(id), cur = net.get(k) ?? { name: name ?? "Uncategorized", s: 0 };
+    const k = String(id), cur = net.get(k) ?? { name: name ?? "No activity", s: 0 };
     cur.s += d; net.set(k, cur);
   };
   planned.forEach((c) => bump(c.category_id, c.name, c.planned_seconds - c.kept_seconds));
@@ -199,8 +173,8 @@ function RealityBody({ p, entries, from, to, lanes }: { p: PlanVsActual; entries
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        {planned.map((c) => {
+      {started.length > 0 && <div className="flex flex-col gap-3">
+        {started.map((c) => {
           const max = Math.max(c.planned_seconds, c.actual_seconds, 1);
           return (
             <div key={c.category_id} className="grid grid-cols-[140px_1fr] items-center gap-x-4 gap-y-1 sm:grid-cols-[160px_1fr_auto]">
@@ -217,7 +191,7 @@ function RealityBody({ p, entries, from, to, lanes }: { p: PlanVsActual; entries
           );
         })}
         <p className="text-xs text-muted">Outline: planned so far. Filled: what you did; the darker part happened inside its planned blocks.</p>
-      </div>
+      </div>}
 
       {lanes && <DayLanes p={p} entries={entries} from={from} to={to} />}
       <Misses blocks={past} />
@@ -261,7 +235,7 @@ function DayLanes({ p, entries, from, to }: { p: PlanVsActual; entries: Entry[];
             })}
             {entries.map((e) => {
               const g = clip(new Date(e.started_at), e.ended_at ? new Date(e.ended_at) : now, day);
-              return g && <div key={e.id} className="absolute inset-y-1.5 rounded-sm" title={`${e.category_name ?? "Uncategorized"} ${fmtTime(e.started_at)}–${e.ended_at ? fmtTime(e.ended_at) : "now"}`}
+              return g && <div key={e.id} className="absolute inset-y-1.5 rounded-sm" title={`${e.category_name ?? "No activity"} ${fmtTime(e.started_at)}–${e.ended_at ? fmtTime(e.ended_at) : "now"}`}
                 style={{ left: `${g.left * 100}%`, width: `${g.width * 100}%`, background: slotColor(e.color_slot) }} />;
             })}
           </div>
@@ -297,7 +271,7 @@ function Misses({ blocks }: { blocks: PlanOccurrence[] }) {
               <span>{b.name}, {new Date(b.day + "T00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} {fmtTime(b.start)}–{fmtTime(b.end)}</span>
             </span>
             <span className="flex items-center gap-2 text-muted">
-              {top ? <>{top.name ?? "Uncategorized"} took {fmtDuration(top.seconds)}</> : b.untracked_seconds > 0 ? <>{fmtDuration(b.untracked_seconds)} not logged</> : null}
+              {top ? <>{top.name ?? "No activity"} took {fmtDuration(top.seconds)}</> : b.untracked_seconds > 0 ? <>{fmtDuration(b.untracked_seconds)} not logged</> : null}
               <Chip size="sm" variant="soft" color={s.color}><Chip.Label>{s.label}</Chip.Label></Chip>
             </span>
           </div>
@@ -350,7 +324,7 @@ function WeekPlan({ blocks }: { blocks: PlanBlock[] }) {
       </div>}>
       {built && (
         <div className="rounded-2xl bg-surface-secondary p-3 text-sm leading-relaxed">
-          {built.blocks.length ? `Placed ${built.blocks.length} blocks from your targets and windows. Blocks you added or edited yourself were kept.` : "Nothing to place: add a weekly target or a time window in Categories."}
+          {built.blocks.length ? `Placed ${built.blocks.length} blocks from your goals and set times. Blocks you added or edited yourself were kept.` : "Nothing to place: add a weekly goal or a set time in Settings."}
           {built.unplaced.map((u) => <span key={u.category_id}> {fmtDuration(u.minutes * 60)} of {u.name} didn't fit; try a smaller target or fewer fixed blocks.</span>)}
         </div>
       )}
@@ -387,7 +361,7 @@ function WeekPlan({ blocks }: { blocks: PlanBlock[] }) {
             return (
               <span key={id} className="flex items-center gap-2">
                 <Dot slot={c?.color_slot} />{c?.name}
-                <span className="tnum text-muted">{fmtDuration(s)} a week{target != null && ` (target ${fmtDuration(target)})`}</span>
+                <span className="tnum text-muted">{fmtDuration(s)} a week{target != null && ` (goal ${fmtDuration(target)})`}</span>
               </span>
             );
           })}

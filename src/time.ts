@@ -266,3 +266,6 @@ export const toMinutes = (hhmm: string) => { const [h, m] = hhmm.split(":").map(
 export const toHHMM = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 /** 1350 -> "10:30 PM" or "22:30", following the clock setting */
 export const fmtClockMinutes = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return fmtTime(new Date(2000, 0, 1, Math.floor(m / 60), m % 60)); };
+
+/** A trend in minutes/day per week, in words: "20m more a day, every week". */
+export const weekly = (s: number) => `${fmtDuration(Math.abs(s) * 60)} ${s > 0 ? "more" : "less"} a day, every week`;

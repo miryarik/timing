@@ -474,10 +474,12 @@ pub async fn create_plan_blocks(db: State<'_, Db>, category_id: i64, days: Vec<i
 }
 
 /// Editing a block makes it the user's own ('manual'), so rebuilding the plan keeps it.
+/// It also counts from now on: the edited block is a new plan.
 #[tauri::command]
 pub async fn update_plan_block(db: State<'_, Db>, id: i64, category_id: i64, dow: i16, start_time: String, end_time: String) -> Res<()> {
     sqlx::query(
-        "update plan_block set category_id = $2, dow = $3, start_time = $4::time, end_time = $5::time, source = 'manual'
+        "update plan_block set category_id = $2, dow = $3, start_time = $4::time, end_time = $5::time, source = 'manual',
+                               created_at = now()
          where id = $1",
     )
     .bind(id)

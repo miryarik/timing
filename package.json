@@ -19,6 +19,7 @@
     "@react-aria/ssr": "^3.10.1",
     "@react-aria/utils": "^3.34.1",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-aria": "^3.54.0",
