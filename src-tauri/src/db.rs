@@ -120,10 +120,42 @@ fn opts(s: &Settings, db: &str) -> PgConnectOptions {
         .database(db)
 }
 
+/// Windows: the bundled PostgreSQL programs need the Visual C++ runtime (vcruntime140.dll,
+/// vcruntime140_1.dll, msvcp140.dll), which many PCs don't have. The installer ships them in
+/// `vcruntime/` next to the app (scripts/windows-vcruntime.ps1); adding that folder to PATH
+/// lets initdb, pg_ctl and postgres find them. An installed runtime still wins: Windows
+/// searches its system folders before PATH. Elsewhere the folder doesn't exist and this
+/// does nothing.
+fn vc_runtime_on_path() {
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("vcruntime"))) else { return };
+    if !dir.exists() {
+        return;
+    }
+    let mut paths: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    if !paths.contains(&dir) {
+        paths.push(dir);
+        if let Ok(joined) = std::env::join_paths(paths) {
+            std::env::set_var("PATH", joined);
+        }
+    }
+}
+
+/// Plain words for the Windows exit code of a program that couldn't load a DLL.
+fn explain(e: impl std::fmt::Display) -> String {
+    let e = e.to_string();
+    let l = e.to_lowercase();
+    if l.contains("3221225781") || l.contains("-1073741515") || l.contains("c0000135") {
+        format!("{e} (a Windows library the database needs is missing: reinstall the app, or install the Microsoft Visual C++ Redistributable)")
+    } else {
+        e
+    }
+}
+
 async fn embedded(dir: &Path, file: &Path, port: u16, password: String) -> Result<Opened, String> {
+    vc_runtime_on_path();
     let mut server = PostgreSQL::new(settings(dir, port, password.clone()));
     // unpack the bundled binaries and create the data folder, the first time only
-    server.setup().await.map_err(|e| format!("setting up the app's database: {e}"))?;
+    server.setup().await.map_err(|e| format!("setting up the app's database: {}", explain(e)))?;
 
     // A server left running by a session that didn't quit cleanly is simply reused.
     let reused = port != 0 && opts(server.settings(), "postgres").connect().await.is_ok();
@@ -131,8 +163,8 @@ async fn embedded(dir: &Path, file: &Path, port: u16, password: String) -> Resul
         if let Err(first) = server.start().await {
             // the saved port may have been taken by another program: try any free one
             server = PostgreSQL::new(settings(dir, 0, password.clone()));
-            server.setup().await.map_err(|e| e.to_string())?;
-            server.start().await.map_err(|e| format!("starting the app's database: {first}; {e}"))?;
+            server.setup().await.map_err(explain)?;
+            server.start().await.map_err(|e| format!("starting the app's database: {}; {}", explain(first), explain(e)))?;
         }
     }
     let s = server.settings();

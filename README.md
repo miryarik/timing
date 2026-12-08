@@ -31,6 +31,8 @@ Migrations in `src-tauri/migrations/` run automatically at startup. The first bu
 - push a tag matching the version in `src-tauri/tauri.conf.json` (e.g. `git tag v0.2.0 && git push origin v0.2.0`) for a draft release with the `.exe` and `.msi` attached
 - or run the **Windows** workflow by hand from the Actions tab to get them as a download
 
+The bundled PostgreSQL needs the Visual C++ runtime, which many Windows PCs lack, so the installer ships those three DLLs in `vcruntime/` next to the app. To build on Windows yourself, run `scripts/windows-vcruntime.ps1` before `npx tauri build`.
+
 **Sample data:** to see the app with data, seed a scratch copy, never your real database: `createdb timing_demo && PGDATABASE=timing_demo npm run tauri dev` (starting it once creates the schema), then `PGDATABASE=timing_demo npm run seed`.
 
 ## Using it

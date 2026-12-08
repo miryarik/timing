@@ -60,6 +60,10 @@ jobs:
       - name: Front end
         run: npm run build
 
+      - name: Visual C++ runtime for the bundled PostgreSQL
+        shell: pwsh
+        run: ./scripts/windows-vcruntime.ps1
+
       - name: The app's own database works on Windows
         run: cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 
