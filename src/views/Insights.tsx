@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { Card, Chip } from "@heroui/react";
 import { CircleAlert, CircleCheck, CircleX, Clock, Flame, MoveRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
-import { api, type Goal, type Insights as InsightsData, type Report, type Trend } from "../api";
+import { api, type Goal, type Insights as InsightsData, type Report, type Trend, type WindowReport } from "../api";
 import { Columns, Heatmap, TrendSpark } from "../charts/charts";
 import { Dot, EmptyNote, PageHeader, Panel, slotColor, useApp, useLoad } from "../shared";
 import { addDays, fmtDuration, fmtHour, fmtPct, startOfDay } from "../time";
 import NegativeSection, { negativePatterns } from "./NegativeSection";
+import { WindowsSection } from "./Windows";
 
 const WINDOW_DAYS = 28;
 const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -53,6 +54,7 @@ export default function Insights() {
   const from = useMemo(() => addDays(to, -WINDOW_DAYS), [to]);
   const report = useLoad(() => api.report(from, to), [version]);
   const insights = useLoad(() => api.insights(WINDOW_DAYS), [version]);
+  const windows = useLoad(() => api.windows(from, to), [version]);
   const r = report.data, ins = insights.data;
 
   return (
@@ -61,12 +63,12 @@ export default function Insights() {
       {(report.error || insights.error) && <p className="text-sm text-danger">{report.error ?? insights.error}</p>}
       {r && ins && (r.summary.total_seconds === 0 && ins.goals.length === 0
         ? <Card><Card.Content><EmptyNote>Track a few days of time and insights will appear here.</EmptyNote></Card.Content></Card>
-        : <Body r={r} ins={ins} from={from} to={to} />)}
+        : <Body r={r} ins={ins} from={from} to={to} windows={windows.data ?? []} />)}
     </>
   );
 }
 
-function Body({ r, ins, from, to }: { r: Report; ins: InsightsData; from: Date; to: Date }) {
+function Body({ r, ins, from, to, windows }: { r: Report; ins: InsightsData; from: Date; to: Date; windows: WindowReport[] }) {
   const obs = observations(r, ins);
   const f = r.focus;
   return (
@@ -85,6 +87,8 @@ function Body({ r, ins, from, to }: { r: Report; ins: InsightsData; from: Date; 
       )}
 
       <NegativeSection n={r.negative} from={from} to={to} windowDays={WINDOW_DAYS} />
+
+      <WindowsSection reports={windows} />
 
       <Panel title="Weekly goals" aside="Tick = where an even pace would put you now · set targets in Categories">
         {ins.goals.length === 0 ? <EmptyNote>No goals yet. Give a category a weekly target to see pace and streaks.</EmptyNote> :

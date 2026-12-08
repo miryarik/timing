@@ -45,6 +45,20 @@ Targets and limits in Categories take durations as you'd say them: `8h`, `1h 30m
 - **Insights**: plain-language observations; weekly goals with an even-pace marker, end-of-week projection and streaks; focus metrics (median session, deep-work share, fragmentation, context switches, day coverage); a weekday × hour heatmap; and per-category trends.
 - **Categories**: name, color, weekly target, archive, and when the category counts as negative.
 
+### Time windows
+
+In Categories → *Time windows*, give an activity a window when it **should happen** (Sleep 10 PM–7 AM) or **should not happen** (entertainment 12 AM–6 AM). A window can cross midnight and belongs to the day it starts on, so the Dec 7 sleep window is 10 PM Dec 7 to 7 AM Dec 8.
+
+For each night, `analytics.windows` works out:
+- when the activity actually started and ended, compared with the window. A session counts toward the nearest window if it overlaps it or falls within a few hours of it.
+- how much of it fell inside the window
+- what else took up the window (the disruptions)
+- how much of the window went untracked
+
+It then marks the night *kept*, *disrupted*, *missed* or, for windows where something should not happen, *broken*. Nights with nothing logged nearby are left out.
+
+Track shows the windows under the day's timeline, along with how last night went. Insights adds a night-by-night chart, median start and end times, what takes over the window, and patterns such as "on nights with Bigg Boss in the window, sleep started 2h later" once there are enough nights.
+
 ### Negative time
 
 Some time you want less of. It counts as negative in three ways:
@@ -63,7 +77,7 @@ Track hatches negative stretches on the day strip and labels them on each entry.
 
 ## How the numbers are computed
 
-All in `src-tauri/migrations/` (`0001_init.sql`, `0002_negative_time.sql`), schema `analytics`:
+All in `src-tauri/migrations/`, schema `analytics`:
 
 - Entries are clipped to the requested range and split at **local** midnight/hour boundaries in your time zone (DST-safe). A running timer counts up to now.
 - The database rejects overlapping entries (`EXCLUDE USING gist`) and allows only one running timer, so time is never double-counted.

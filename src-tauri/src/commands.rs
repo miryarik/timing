@@ -17,6 +17,7 @@ fn db_err(e: sqlx::Error) -> String {
             Some("entry_one_running") => return "A timer is already running.".into(),
             Some("category_name_key") => return "A category with that name already exists.".into(),
             Some("entry_check") => return "An entry must end after it starts.".into(),
+            Some("time_window_not_empty") => return "A window needs different start and end times.".into(),
             _ => {}
         }
     }
@@ -356,4 +357,75 @@ pub async fn insights(db: State<'_, Db>, tz: String, days: i32) -> Res<Value> {
     .fetch_one(db.pool()?)
     .await
     .map_err(db_err)
+}
+
+// --- time windows ------------------------------------------------------------------
+
+/// Window definitions; times as "HH:MM".
+#[tauri::command]
+pub async fn list_windows(db: State<'_, Db>) -> Res<Value> {
+    sqlx::query_scalar(
+        "select coalesce(json_agg(json_build_object(
+                    'id', w.id, 'category_id', w.category_id, 'kind', w.kind,
+                    'start_time', to_char(w.start_time, 'HH24:MI'), 'end_time', to_char(w.end_time, 'HH24:MI'))
+                order by w.start_time), '[]')
+         from time_window w",
+    )
+    .fetch_one(db.pool()?)
+    .await
+    .map_err(db_err)
+}
+
+#[tauri::command]
+pub async fn create_window(db: State<'_, Db>, category_id: i64, kind: String, start_time: String, end_time: String) -> Res<i64> {
+    sqlx::query_scalar(
+        "insert into time_window (category_id, kind, start_time, end_time)
+         values ($1, $2, $3::time, $4::time) returning id",
+    )
+    .bind(category_id)
+    .bind(kind)
+    .bind(start_time)
+    .bind(end_time)
+    .fetch_one(db.pool()?)
+    .await
+    .map_err(db_err)
+}
+
+#[tauri::command]
+pub async fn update_window(db: State<'_, Db>, id: i64, category_id: i64, kind: String, start_time: String, end_time: String) -> Res<()> {
+    sqlx::query(
+        "update time_window set category_id = $2, kind = $3, start_time = $4::time, end_time = $5::time
+         where id = $1",
+    )
+    .bind(id)
+    .bind(category_id)
+    .bind(kind)
+    .bind(start_time)
+    .bind(end_time)
+    .execute(db.pool()?)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_window(db: State<'_, Db>, id: i64) -> Res<()> {
+    sqlx::query("delete from time_window where id = $1")
+        .bind(id)
+        .execute(db.pool()?)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+/// Per-occurrence window analysis for occurrences overlapping [from, to).
+#[tauri::command]
+pub async fn windows(db: State<'_, Db>, from: DateTime<Utc>, to: DateTime<Utc>, tz: String) -> Res<Value> {
+    sqlx::query_scalar("select analytics.windows($1, $2, analytics.resolve_tz($3))")
+        .bind(from)
+        .bind(to)
+        .bind(tz)
+        .fetch_one(db.pool()?)
+        .await
+        .map_err(db_err)
 }

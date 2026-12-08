@@ -159,6 +159,51 @@ export interface Insights { goals: Goal[]; trends: Trend[] }
 export const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // Tauri maps camelCase argument names to the Rust snake_case parameters.
+// --- time windows ---------------------------------------------------------------
+
+export type WindowKind = "within" | "avoid";
+export interface TimeWindow { id: number; category_id: number; kind: WindowKind; start_time: string; end_time: string }
+
+export type WindowStatus = "kept" | "disrupted" | "missed" | "broken" | "in_progress" | "no_data";
+export interface WindowSpan { start: string; end: string; category_id: number | null; name: string | null; color_slot: Slot | null; own: boolean }
+export interface WindowInstance {
+  day: string;
+  start: string;
+  end: string;
+  margin_seconds: number;
+  status: WindowStatus;
+  /** the category's time inside the window */
+  in_seconds: number;
+  /** the category's sessions belonging to this occurrence, and how much of them fell outside */
+  assigned_seconds: number;
+  off_seconds: number;
+  actual_start: string | null;
+  actual_end: string | null;
+  /** seconds; positive = late */
+  start_drift: number | null;
+  end_drift: number | null;
+  intrusion_seconds: number;
+  intrusions: { category_id: number | null; name: string | null; color_slot: Slot | null; seconds: number }[];
+  untracked_seconds: number;
+  spans: WindowSpan[];
+}
+export interface WindowReport {
+  id: number;
+  category_id: number;
+  name: string;
+  color_slot: Slot;
+  kind: WindowKind;
+  start_time: string;
+  end_time: string;
+  summary: {
+    nights: number; kept: number; disrupted: number; missed: number; broken: number;
+    median_start_drift: number | null; median_end_drift: number | null;
+    in_window_share: number | null; avg_in_seconds: number | null;
+    avg_intrusion_seconds: number | null; avg_untracked_seconds: number | null;
+  };
+  instances: WindowInstance[];
+}
+
 export const api = {
   listCategories: () => invoke<Category[]>("list_categories"),
   createCategory: (c: { name: string; colorSlot: number; weeklyTargetMinutes: number | null; dailyLimitMinutes: number | null }) =>
@@ -185,6 +230,12 @@ export const api = {
   negativeSpans: (from: Date, to: Date) =>
     invoke<NegSpan[]>("negative_spans", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
   insights: (days = 28) => invoke<Insights>("insights", { tz: TZ, days }),
+
+  listWindows: () => invoke<TimeWindow[]>("list_windows"),
+  createWindow: (w: { categoryId: number; kind: WindowKind; startTime: string; endTime: string }) => invoke<number>("create_window", w),
+  updateWindow: (w: { id: number; categoryId: number; kind: WindowKind; startTime: string; endTime: string }) => invoke<void>("update_window", w),
+  deleteWindow: (id: number) => invoke<void>("delete_window", { id }),
+  windows: (from: Date, to: Date) => invoke<WindowReport[]>("windows", { from: from.toISOString(), to: to.toISOString(), tz: TZ }),
 };
 
 export function errorText(e: unknown): string {

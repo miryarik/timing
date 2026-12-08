@@ -3,6 +3,7 @@ import { Button, Card, Chip, InputGroup, Kbd, Label, ListBox, Select, Switch, Te
 import { Time } from "@internationalized/date";
 import { ChevronLeft, ChevronRight, Flag, Pencil, Play, Plus, Square, Trash2, TriangleAlert } from "lucide-react";
 import { planOverlap, type OverlapPlan } from "../overlap";
+import { DayWindows, windowBands } from "./Windows";
 import { api, type Category, type Entry, type NegReason, type NegSpan, type Recent, type Slot } from "../api";
 import { CategoryChip, Dot, EmptyNote, TagList, slotColor, useApp, useLoad, useNow } from "../shared";
 import {
@@ -30,6 +31,7 @@ export default function Track() {
   const recents = useLoad(() => api.recentActivities(8), [version]);
   const neg = useLoad(() => api.negativeSpans(day, addDays(day, 1)), [day.getTime(), version]);
   const spans = neg.data ?? [];
+  const wins = useLoad(() => api.windows(day, addDays(day, 1)), [day.getTime(), version]);
   const isToday = day.getTime() === startOfDay(new Date()).getTime();
 
   const openNew = (start: Date, end: Date) => { setDraft({ start, end }); setEditing("new"); };
@@ -60,7 +62,8 @@ export default function Track() {
           </div>
         </Card.Header>
         <Card.Content className="flex flex-col gap-3">
-          <DayStrip entries={entries.data ?? []} day={day} spans={spans} />
+          <DayStrip entries={entries.data ?? []} day={day} spans={spans} bands={windowBands(wins.data ?? [])} />
+          <DayWindows reports={wins.data ?? []} />
           {editing === "new" && draft && (
             <EntryEditor
               initial={{ description: "", category_id: null, tags: [], flagged: false, started_at: draft.start.toISOString(), ended_at: draft.end.toISOString() }}
@@ -330,17 +333,18 @@ function DayNegative({ spans }: { spans: NegSpan[] }) {
 }
 
 /** 24-hour strip: each entry is a block at its position in the day. */
-function DayStrip({ entries, day, spans }: { entries: Entry[]; day: Date; spans: NegSpan[] }) {
+function DayStrip({ entries, day, spans, bands = [] }: { entries: Entry[]; day: Date; spans: NegSpan[]; bands?: ReturnType<typeof windowBands> }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<Tip | null>(null);
   const now = useNow(30000);
   const H = 32;
   const x = (t: number) => ((t - day.getTime()) / 86400000) * width;
   const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+  const bandRows = [...new Set(bands.map((b) => b.label))]; // one row per window
   return (
     <div className="chart" ref={ref} onMouseLeave={() => setTip(null)}>
       {width > 0 && (
-        <svg width={width} height={H + 18} role="img" aria-label="Timeline of the day">
+        <svg width={width} height={H + 18 + bandRows.length * 8 + (bandRows.length ? 4 : 0)} role="img" aria-label="Timeline of the day">
           <defs>
             {/* texture, not just color, marks negative time (CVD / print safe) */}
             <pattern id="neg-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -382,6 +386,18 @@ function DayStrip({ entries, day, spans }: { entries: Entry[]; day: Date; spans:
           {day.getTime() === startOfDay(now).getTime() && (
             <line x1={x(now.getTime())} x2={x(now.getTime())} y1={-3} y2={H + 3} stroke="var(--foreground)" strokeWidth={1.5} />
           )}
+          {/* time windows, under the hour labels: solid = should happen, dashed = should not */}
+          {bands.map((b, i) => {
+            const a = Math.max(b.start, day.getTime()), z = Math.min(b.end, addDays(day, 1).getTime());
+            if (z <= a) return null;
+            return (
+              <rect key={i} x={x(a)} y={H + 22 + bandRows.indexOf(b.label) * 8} width={Math.max(2, x(z) - x(a))} height={5} rx={2.5}
+                fill={b.kind === "within" ? slotColor(b.slot) : "none"} fillOpacity={0.55}
+                stroke={slotColor(b.slot)} strokeDasharray={b.kind === "avoid" ? "3 2" : undefined} strokeWidth={b.kind === "avoid" ? 1.5 : 0}>
+                <title>{b.label}</title>
+              </rect>
+            );
+          })}
         </svg>
       )}
       <VizTooltip tip={tip} />

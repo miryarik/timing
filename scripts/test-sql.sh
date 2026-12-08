@@ -21,6 +21,7 @@ declare
   tz constant text := 'Europe/Berlin';
   j json;
   n int;
+  old_tz text;
 begin
   -- 1. an entry across midnight is split into the two local days
   insert into entry (description, category_id, started_at, ended_at)
@@ -62,6 +63,13 @@ begin
   -- 8. unknown / legacy zone names fall back to the server zone
   assert analytics.resolve_tz('Europe/Berlin') = 'Europe/Berlin', 'tz passthrough';
   assert analytics.resolve_tz('Not/AZone') = current_setting('TimeZone'), 'tz fallback';
+  -- legacy names browsers report resolve to the right zone even when the session
+  -- runs in UTC (as it does under the app's driver)
+  old_tz := current_setting('TimeZone');
+  perform set_config('TimeZone', 'UTC', true);
+  assert (now() at time zone analytics.resolve_tz('Asia/Calcutta')) - (now() at time zone 'UTC') = interval '5 hours 30 minutes',
+    'legacy alias: ' || analytics.resolve_tz('Asia/Calcutta');
+  perform set_config('TimeZone', old_tz, true);
 end $$;
 
 -- 9. integrity: overlap and a second running timer are rejected
@@ -154,6 +162,52 @@ begin
     (sleep_id, now() - interval '10 days', now() - interval '10 days' + interval '1 hour');
   n := analytics.clean_streak(tz);
   assert n between 1 and 3, 'streak: ' || n;
+end $$;
+
+-- 12. time windows: a 22:00-07:00 sleep window across midnight, per night;
+--     an avoid window; nights with nothing logged are no_data
+do $$
+declare
+  tz constant text := 'Europe/Berlin';
+  bed bigint; gym bigint;
+  j json; n json; t text;
+begin
+  delete from entry;
+  insert into category (name, color_slot) values ('Bed', 5) returning id into bed;
+  select id into gym from category where name = 'Gym';
+  insert into time_window (category_id, kind, start_time, end_time) values
+    (bed, 'within', '22:00', '07:00'), (gym, 'avoid', '23:00', '05:00');
+  insert into entry (category_id, started_at, ended_at) values
+    -- night of Jun 1: gym 23:00-00:30 inside the window, then sleep 01:00-09:30
+    (gym, '2026-06-01 23:00 Europe/Berlin', '2026-06-02 00:30 Europe/Berlin'),
+    (bed, '2026-06-02 01:00 Europe/Berlin', '2026-06-02 09:30 Europe/Berlin'),
+    -- night of Jun 2: on time
+    (bed, '2026-06-02 22:15 Europe/Berlin', '2026-06-03 06:45 Europe/Berlin'),
+    -- night of Jun 3: tracked an evening but never slept -> missed
+    (gym, '2026-06-03 20:00 Europe/Berlin', '2026-06-03 21:00 Europe/Berlin');
+  j := analytics.windows('2026-06-01 00:00 Europe/Berlin', '2026-06-04 00:00 Europe/Berlin', tz);
+
+  select w into j from json_array_elements(j) w where (w->>'name') = 'Bed';
+  select string_agg((x->>'day') || ' ' || (x->>'status'), ',' order by x->>'day') into t from json_array_elements(j->'instances') x;
+  assert t = '2026-05-31 no_data,2026-06-01 disrupted,2026-06-02 kept,2026-06-03 missed', 'statuses: ' || t;
+
+  select x into n from json_array_elements(j->'instances') x where x->>'day' = '2026-06-01';
+  assert (n->>'in_seconds')::numeric = 360 * 60, 'in window: ' || n;
+  assert (n->>'assigned_seconds')::numeric = 510 * 60 and (n->>'off_seconds')::numeric = 150 * 60, 'assigned/off: ' || n;
+  assert (n->>'start_drift')::numeric = 180 * 60 and (n->>'end_drift')::numeric = 150 * 60, 'drift: ' || n;
+  assert (n->>'intrusion_seconds')::numeric = 90 * 60 and (n->'intrusions'->0->>'name') = 'Gym', 'intrusions: ' || n;
+  assert (n->>'untracked_seconds')::numeric = 90 * 60, 'untracked: ' || n;
+
+  select x into n from json_array_elements(j->'instances') x where x->>'day' = '2026-06-02';
+  assert (n->>'start_drift')::numeric = 15 * 60 and (n->>'end_drift')::numeric = -15 * 60, 'on-time drift: ' || n;
+
+  assert (j->'summary'->>'nights')::int = 3 and (j->'summary'->>'kept')::int = 1, 'summary: ' || (j->>'summary');
+  assert (j->'summary'->>'median_start_drift')::numeric = (180 + 15) / 2.0 * 60, 'median drift: ' || (j->>'summary');
+
+  j := analytics.windows('2026-06-01 00:00 Europe/Berlin', '2026-06-04 00:00 Europe/Berlin', tz);
+  select w into j from json_array_elements(j) w where (w->>'name') = 'Gym';
+  select string_agg((x->>'day') || ' ' || (x->>'status'), ',' order by x->>'day') into t from json_array_elements(j->'instances') x;
+  assert t = '2026-05-31 no_data,2026-06-01 broken,2026-06-02 kept,2026-06-03 kept', 'avoid statuses: ' || t;
 end $$;
 SQL
 

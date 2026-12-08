@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Check, Flag, Plus, Trash2 } from "lucide-react
 import { api, type Category, type Slot } from "../api";
 import { DurationInput, EmptyNote, PageHeader, Panel, slotColor, useApp } from "../shared";
 import { nextSlot } from "./Track";
+import { WindowsPanel } from "./Windows";
 
 const SLOTS: Slot[] = [1, 2, 3, 4, 5, 6, 7, 8];
 type LimitMode = "never" | "limit" | "always";
@@ -59,6 +60,8 @@ export default function Categories() {
           </div>
         )}
       </Panel>
+
+      <WindowsPanel />
 
       {archived.length > 0 && (
         <Panel title="Archived" aside="Hidden from quick entry; past time still counts in reports">
