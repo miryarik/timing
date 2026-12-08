@@ -27,7 +27,9 @@ npm install
 npm run tauri dev
 ```
 
-Migrations in `src-tauri/migrations/` run automatically at startup. The first build downloads the PostgreSQL binaries to bundle (about 40 MB, from theseus-rs/postgresql-binaries on GitHub); the version is pinned in `src-tauri/.cargo/config.toml`. `npx tauri build` makes the installers. Windows installers have to be built on Windows: install the Visual Studio C++ build tools, Rust and Node, then run the same commands.
+Migrations in `src-tauri/migrations/` run automatically at startup. The first build downloads the PostgreSQL binaries to bundle (about 40 MB, from theseus-rs/postgresql-binaries on GitHub); the version is pinned in `src-tauri/.cargo/config.toml`. `npx tauri build` makes the installers. Windows installers are built by GitHub Actions (`.github/workflows/windows.yml`):
+- push a tag matching the version in `src-tauri/tauri.conf.json` (e.g. `git tag v0.2.0 && git push origin v0.2.0`) for a draft release with the `.exe` and `.msi` attached
+- or run the **Windows** workflow by hand from the Actions tab to get them as a download
 
 **Sample data:** to see the app with data, seed a scratch copy, never your real database: `createdb timing_demo && PGDATABASE=timing_demo npm run tauri dev` (starting it once creates the schema), then `PGDATABASE=timing_demo npm run seed`.
 
