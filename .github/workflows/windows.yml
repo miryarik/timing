@@ -74,6 +74,7 @@ jobs:
           releaseBody: |
             **Windows:** download `Timing_…_x64-setup.exe` and run it. That's all: the app sets up its own database the first time it opens.
             The `.msi` is the same app, for installing through Windows' own installer.
+            Needs Windows 10 or 11 (64-bit). Windows 7 and 8 are not supported.
           releaseDraft: true
           uploadWorkflowArtifacts: true
           retryAttempts: 1

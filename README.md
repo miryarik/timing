@@ -6,7 +6,7 @@ Stack: **Tauri 2** (Rust) · **React + TypeScript** (Vite) with **HeroUI v3** + 
 
 ## Installing
 
-Install the package for your system (`.deb`, `.rpm`, AppImage, or the Windows `.exe`/`.msi`) and open it. Nothing else is needed: the app ships its own PostgreSQL 18 and sets it up on first run.
+Install the package for your system (`.deb`, `.rpm`, AppImage, or the Windows `.exe`/`.msi`) and open it. Windows needs version 10 or 11 (64-bit). Nothing else is needed: the app ships its own PostgreSQL 18 and sets it up on first run.
 
 Where the data lives is decided once, on first run, and saved in `database.json` in the app's data folder: `~/.local/share/app.timing.desktop/` on Linux, `%LOCALAPPDATA%\app.timing.desktop\` on Windows.
 - If the machine's own PostgreSQL already has a database called `timing` that your user can open, the app keeps using it.
