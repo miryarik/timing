@@ -103,7 +103,7 @@ fn settings(dir: &Path, port: u16, password: String) -> Settings {
     s.data_dir = dir.join("data");
     s.password_file = dir.join("pgpass");
     s.host = "127.0.0.1".into();
-    s.port = port;
+    s.port = if port == 0 { free_port() } else { port };
     s.password = password;
     s.temporary = false;
     s.timeout = Some(Duration::from_secs(60));
@@ -140,6 +140,22 @@ fn vc_runtime_on_path() {
     }
 }
 
+/// The end of the server's own log. On Windows the library can't capture pg_ctl's output
+/// (it would hang), so this is the only place the reason a start failed is written.
+fn log_tail(dir: &Path) -> String {
+    let Ok(log) = std::fs::read_to_string(dir.join("data").join("start.log")) else { return String::new() };
+    let lines: Vec<&str> = log.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(8)..].join(" | ");
+    if tail.is_empty() { String::new() } else { format!(" — server log: {tail}") }
+}
+
+/// A free port on 127.0.0.1. Left at 0, the library finds one by briefly listening on
+/// every network interface, which can make Windows Firewall ask the user about network
+/// access; the server itself only ever listens on 127.0.0.1.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map(|a| a.port()).unwrap_or(0)
+}
+
 /// Plain words for the Windows exit code of a program that couldn't load a DLL.
 fn explain(e: impl std::fmt::Display) -> String {
     let e = e.to_string();
@@ -164,7 +180,9 @@ async fn embedded(dir: &Path, file: &Path, port: u16, password: String) -> Resul
             // the saved port may have been taken by another program: try any free one
             server = PostgreSQL::new(settings(dir, 0, password.clone()));
             server.setup().await.map_err(explain)?;
-            server.start().await.map_err(|e| format!("starting the app's database: {}; {}", explain(first), explain(e)))?;
+            server.start().await.map_err(|e| {
+                format!("starting the app's database: {}; {}{}", explain(first), explain(e), log_tail(dir))
+            })?;
         }
     }
     let s = server.settings();
@@ -225,6 +243,29 @@ mod tests {
 
             o.pool.close().await;
             drop(o.server);
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+    }
+
+    /// A server that won't start must say why (from its log), not just "command error".
+    #[test]
+    #[ignore]
+    fn start_failure_explains_itself() {
+        tauri::async_runtime::block_on(async {
+            let dir = std::env::temp_dir().join(format!("timing-db-fail-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let nowhere = || PgConnectOptions::new().host("/nonexistent").database(DB_NAME);
+            let o = open_in(&dir, nowhere()).await.unwrap();
+            o.pool.close().await;
+            drop(o.server);
+
+            let conf = dir.join("data/postgresql.conf");
+            let mut text = std::fs::read_to_string(&conf).unwrap();
+            text.push_str("\nshared_buffers = 'not a size'\n");
+            std::fs::write(&conf, text).unwrap();
+            let err = open_in(&dir, nowhere()).await.err().expect("start should fail");
+            assert!(err.contains("server log") && err.contains("shared_buffers"), "{err}");
+
             std::fs::remove_dir_all(&dir).unwrap();
         });
     }
